@@ -7,7 +7,7 @@
 
 namespace Performant\SiteSearch\Tests\Admin;
 
-// phpcs:disable WordPress.DB, WordPress.WP.GlobalVariablesOverride
+// phpcs:disable WordPress.DB, WordPress.WP.GlobalVariablesOverride, WordPress.Security
 
 use Performant\SiteSearch\Admin\Screen;
 use Performant\SiteSearch\Extractor;
@@ -51,7 +51,8 @@ class ScreenTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		remove_all_filters( 'query' );
-		unset( $_GET['tab'] );
+		unset( $_GET['tab'], $_POST['_wpnonce'], $_REQUEST['_wpnonce'] );
+		delete_option( 'perfsearch_settings' );
 		Tables::drop_all();
 		parent::tear_down();
 	}
@@ -165,5 +166,87 @@ class ScreenTest extends WP_UnitTestCase {
 		);
 		$this->visit();
 		$this->assertLessThanOrEqual( 12, $count );
+	}
+
+	private function post( array $post ): string {
+		$_POST['_wpnonce']    = wp_create_nonce( 'perfsearch_settings' );
+		$_REQUEST['_wpnonce'] = $_POST['_wpnonce'];
+		Screen::process( $post );
+		$_GET['tab'] = 'settings';
+		return $this->visit();
+	}
+
+	private function without_pages(): array {
+		return array( 'post_types' => array_values( array_diff( Extractor::eligible_types(), array( 'page' ) ) ) );
+	}
+
+	public function test_settings_tab_ticks_every_eligible_type() {
+		$_GET['tab'] = 'settings';
+		$html        = $this->visit();
+		foreach ( Extractor::eligible_types() as $slug ) {
+			$this->assertMatchesRegularExpression( '/value="' . $slug . '" checked/', $html );
+		}
+		$this->assertStringNotContainsString( 'value="attachment"', $html );
+		$this->assertStringNotContainsString( 'value="lab_note"', $html );
+		$this->assertStringContainsString( 'Search in', $html );
+	}
+
+	public function test_a_changed_search_in_asks_before_saving() {
+		$html = $this->post( $this->without_pages() );
+		$this->assertStringContainsString( 'Saving will rebuild the index.', $html );
+		$this->assertStringContainsString( 'Save and rebuild', $html );
+		$this->assertSame( Extractor::eligible_types(), Extractor::indexed_types() );
+		$this->assertDoesNotMatchRegularExpression( '/value="page" checked/', $html );
+	}
+
+	public function test_confirming_saves_and_starts_a_build() {
+		$html = $this->post( $this->without_pages() + array( 'confirm' => '1' ) );
+		$this->assertNotContains( 'page', Extractor::indexed_types() );
+		$this->assertSame( 'building', State::get()['index'] );
+		$this->assertStringContainsString( 'Settings saved.', $html );
+	}
+
+	public function test_no_type_ticked_is_refused() {
+		$html = $this->post( array( 'confirm' => '1' ) );
+		$this->assertStringContainsString( 'Choose at least one content type to search.', $html );
+		$this->assertStringContainsString( 'aria-invalid="true"', $html );
+		$this->assertSame( Extractor::eligible_types(), Extractor::indexed_types() );
+		$this->assertSame( 'ready', State::get()['index'] );
+	}
+
+	public function test_the_counts_offer_goes_after_either_answer() {
+		$this->assertStringContainsString( 'Count searches', $this->visit() );
+		$html = $this->post( array( 'offer' => 'dismiss' ) );
+		$_GET = array();
+		$this->assertStringNotContainsString( 'name="offer"', $this->visit() );
+		$this->assertEmpty( \Performant\SiteSearch\Core\Settings::get()['log'] );
+		delete_option( 'perfsearch_settings' );
+		$this->post( array( 'offer' => 'count' ) );
+		$_GET = array();
+		$this->assertNotEmpty( \Performant\SiteSearch\Core\Settings::get()['log'] );
+		$this->assertStringNotContainsString( 'name="offer"', $this->visit() );
+	}
+
+	public function test_a_bad_nonce_changes_nothing() {
+		$_POST['_wpnonce']    = 'bad';
+		$_REQUEST['_wpnonce'] = 'bad';
+		$this->expectException( \WPDieException::class );
+		try {
+			Screen::process( $this->without_pages() + array( 'confirm' => '1' ) );
+		} finally {
+			$this->assertSame( Extractor::eligible_types(), Extractor::indexed_types() );
+		}
+	}
+
+	public function test_a_subscriber_changes_nothing() {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$_POST['_wpnonce']    = wp_create_nonce( 'perfsearch_settings' );
+		$_REQUEST['_wpnonce'] = $_POST['_wpnonce'];
+		$this->expectException( \WPDieException::class );
+		try {
+			Screen::process( $this->without_pages() + array( 'confirm' => '1' ) );
+		} finally {
+			$this->assertSame( Extractor::eligible_types(), Extractor::indexed_types() );
+		}
 	}
 }

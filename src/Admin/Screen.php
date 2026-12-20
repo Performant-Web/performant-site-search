@@ -8,6 +8,9 @@
 namespace Performant\SiteSearch\Admin;
 
 use Performant\SiteSearch\Core\Admin;
+use Performant\SiteSearch\Core\Settings;
+use Performant\SiteSearch\Extractor;
+use Performant\SiteSearch\Rest;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Status;
 use Performant\SiteSearch\Tables;
@@ -38,6 +41,7 @@ final class Screen {
 	 */
 	public static function register(): void {
 		add_action( 'admin_menu', array( self::class, 'menu' ) );
+		add_action( 'admin_post_perfsearch_settings', array( self::class, 'save' ) );
 	}
 
 	/**
@@ -127,9 +131,106 @@ final class Screen {
 		);
 		if ( 'overview' === $tab ) {
 			Overview::render();
+		} elseif ( 'settings' === $tab ) {
+			SettingsTab::render( self::take_result() );
 		} else {
 			echo '<p>' . esc_html__( 'This tab is not ready yet.', 'performant-site-search' ) . '</p>';
 		}
 		echo '</div>';
+	}
+
+	/**
+	 * The page's address for a tab.
+	 *
+	 * @param string $tab overview, searches or settings.
+	 */
+	public static function url( string $tab ): string {
+		$args = array( 'page' => self::SLUG );
+		if ( 'overview' !== $tab ) {
+			$args['tab'] = $tab;
+		}
+		return add_query_arg( $args, admin_url( 'options-general.php' ) );
+	}
+
+	/**
+	 * The form post: checks the capability and the nonce, saves, and goes back to the tab (SPEC §8 F6).
+	 */
+	public static function save(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification -- process() checks the nonce first thing.
+		$post = wp_unslash( $_POST );
+		$tab  = isset( $post['tab'] ) && 'settings' === $post['tab'] ? 'settings' : 'overview';
+		self::process( $post );
+		wp_safe_redirect( self::url( $tab ) );
+		exit;
+	}
+
+	/**
+	 * Does what a post asks and keeps the result for the next draw of the tab.
+	 *
+	 * @param array<string, mixed> $post The unslashed post.
+	 */
+	public static function process( array $post ): void {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'performant-site-search' ), '', array( 'response' => 403 ) );
+		}
+		check_admin_referer( 'perfsearch_settings' );
+		$result = array();
+		if ( isset( $post['offer'] ) ) {
+			$key    = 'count' === $post['offer'] ? 'log' : 'log_offer_dismissed';
+			$saved  = Rest::save_settings( array( $key => true ) );
+			$result = is_wp_error( $saved ) ? array( 'error' => $saved->get_error_message() ) : array();
+		} else {
+			$result = self::process_form( $post );
+		}
+		set_transient( 'perfsearch_form_' . get_current_user_id(), $result, 300 );
+	}
+
+	/**
+	 * The Settings tab's own form.
+	 *
+	 * @param array<string, mixed> $post The unslashed post.
+	 * @return array<string, mixed> The outcome the tab draws.
+	 */
+	private static function process_form( array $post ): array {
+		$ticked  = isset( $post['post_types'] ) ? array_map( 'strval', (array) $post['post_types'] ) : array();
+		$posted  = array(
+			'post_types' => $ticked,
+			'log'        => ! empty( $post['log'] ),
+			'keep_data'  => ! empty( $post['keep_data'] ),
+		);
+		$checked = Extractor::check_types( $ticked );
+		if ( is_wp_error( $checked ) ) {
+			return array(
+				'error'  => $checked->get_error_message(),
+				'posted' => $posted,
+			);
+		}
+		sort( $ticked, SORT_STRING );
+		if ( empty( $post['confirm'] ) && Extractor::indexed_types() !== $ticked ) {
+			return array(
+				'confirm' => true,
+				'posted'  => $posted,
+			);
+		}
+		$saved = Rest::save_settings( $posted );
+		if ( is_wp_error( $saved ) ) {
+			return array(
+				'error'  => $saved->get_error_message(),
+				'posted' => $posted,
+			);
+		}
+		return array( 'saved' => true ) + ( $saved['build_started'] ? array( 'built' => true ) : array() );
+	}
+
+	/**
+	 * What the last post left for this user, once.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private static function take_result(): array {
+		$key    = 'perfsearch_form_' . get_current_user_id();
+		$result = get_transient( $key );
+		delete_transient( $key );
+		return is_array( $result ) ? $result : array();
 	}
 }

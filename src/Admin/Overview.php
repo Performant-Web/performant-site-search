@@ -7,6 +7,7 @@
 
 namespace Performant\SiteSearch\Admin;
 
+use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Queue;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
@@ -31,6 +32,7 @@ final class Overview {
 		echo '</tbody></table>';
 
 		self::sizes();
+		self::offer();
 
 		echo '<p hidden data-perfsearch-buttons>';
 		printf( '<button type="button" class="button button-primary" data-perfsearch-action="build">%s</button> ', esc_html__( 'Build index', 'performant-site-search' ) );
@@ -39,6 +41,23 @@ final class Overview {
 			printf( '<button type="button" class="button" data-perfsearch-action="cancel">%s</button>', esc_html__( 'Cancel', 'performant-site-search' ) );
 		}
 		echo '</p><p class="description">' . esc_html__( 'WordPress\'s own search is used until it finishes.', 'performant-site-search' ) . '</p>';
+	}
+
+	/**
+	 * The offer to count searches, until it is accepted or dismissed (SPEC F5).
+	 */
+	private static function offer(): void {
+		$settings = Settings::get();
+		if ( ! empty( $settings['log'] ) || ! empty( $settings['log_offer_dismissed'] ) ) {
+			return;
+		}
+		echo '<div class="perfsearch-offer"><h2>' . esc_html__( 'Count what visitors search for?', 'performant-site-search' ) . '</h2><p>' . esc_html( SettingsTab::LOG_HELP ) . '</p>';
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		echo '<input type="hidden" name="action" value="perfsearch_settings">';
+		wp_nonce_field( 'perfsearch_settings' );
+		printf( '<button type="submit" class="button button-primary" name="offer" value="count">%s</button> ', esc_html__( 'Count searches', 'performant-site-search' ) );
+		printf( '<button type="submit" class="button" name="offer" value="dismiss">%s</button>', esc_html__( 'No thanks', 'performant-site-search' ) );
+		echo '</form></div>';
 	}
 
 	/**
