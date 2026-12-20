@@ -12,7 +12,9 @@ namespace Performant\SiteSearch\Tests;
 use Performant\SiteSearch\Cli;
 use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Jobs\BuildJob;
+use Performant\SiteSearch\Jobs\IndexJob;
 use Performant\SiteSearch\Jobs\Lock;
+use Performant\SiteSearch\Queue;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use WP_UnitTestCase;
@@ -56,6 +58,8 @@ class CliTest extends WP_UnitTestCase {
 		delete_option( 'perfsearch_settings' );
 		update_option( 'perfsearch_db_version', 1 );
 		BuildJob::register();
+		IndexJob::register();
+		wp_clear_scheduled_hook( 'perfsearch_job_index' );
 		wp_clear_scheduled_hook( 'perfsearch_job_build' );
 		$this->lines = array();
 	}
@@ -97,6 +101,32 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( 12, $state['docs'] );
 		$this->assertNull( Lock::current() );
 		$this->assertSame( 0, $this->scheduled() );
+	}
+
+	public function test_build_catches_up_and_wakes_the_index_job() {
+		global $wpdb;
+		self::factory()->post->create_many( 3, array( 'post_title' => 'Sourdough bread' ) );
+		$ids   = get_posts( array( 'fields' => 'ids', 'numberposts' => 3 ) );
+		$step  = 0;
+		$later = $ids[0];
+		$code  = ( new Cli() )->run_build(
+			$this->out(),
+			function () use ( &$step, $ids, $later, $wpdb ) {
+				++$step;
+				if ( 1 === $step ) {
+					Queue::add( Queue::POST, array( $ids[1], $ids[2] ) );
+				}
+				if ( 2 === $step ) {
+					Queue::add( Queue::POST, array( $later ) );
+					$wpdb->query( $wpdb->prepare( 'UPDATE ' . Tables::name( 'queue' ) . ' SET queued = %s WHERE object_id = %d', gmdate( 'Y-m-d H:i:s', time() + 100 ), $later ) );
+				}
+			}
+		);
+		$this->assertSame( 0, $code, implode( "\n", $this->lines ) );
+		$this->assertSame( 'ready', State::get()['index'] );
+		$this->assertSame( 3, State::get()['docs'] );
+		$this->assertSame( 1, Queue::stats()['count'] );
+		$this->assertNotFalse( wp_next_scheduled( 'perfsearch_job_index' ) );
 	}
 
 	public function test_refuses_when_running() {

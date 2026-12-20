@@ -12,6 +12,7 @@ namespace Performant\SiteSearch;
 
 use Performant\SiteSearch\Core\Jobs;
 use Performant\SiteSearch\Jobs\BuildJob;
+use Performant\SiteSearch\Jobs\IndexJob;
 use Performant\SiteSearch\Jobs\Lock;
 use WP_Error;
 
@@ -257,6 +258,7 @@ final class Cli {
 			return $this->batches( $token, $build_id, $out, $progress );
 		} finally {
 			Lock::free( $token );
+			IndexJob::wake();
 		}
 	}
 

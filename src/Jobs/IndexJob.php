@@ -118,7 +118,7 @@ final class IndexJob {
 			return 'done';
 		}
 		$terms_full = false;
-		$error      = is_wp_error( $rows ) ? $rows : self::work( $rows, $state, $deadline, $terms_full );
+		$error      = is_wp_error( $rows ) ? $rows : self::work( $rows, new Indexer( (int) $state['terms'], (array) $state['skip_terms'] ), $deadline, $terms_full );
 		$stats      = BuildJob::stats();
 		if ( null === $error && null === $stats ) {
 			$error = new WP_Error( 'perfsearch_db', 'The index could not be counted.' );
@@ -129,14 +129,15 @@ final class IndexJob {
 	/**
 	 * Works the rows until the deadline; at least one is always worked.
 	 *
+	 * Shared with the build's catch-up.
+	 *
 	 * @param array<int, array<string, int>> $rows       Queue rows.
-	 * @param array<string, mixed>           $state      The state.
+	 * @param Indexer                        $indexer    The indexer.
 	 * @param float                          $deadline   Unix time.
 	 * @param bool                           $terms_full Set when the dictionary is full.
 	 * @return WP_Error|null
 	 */
-	private static function work( array $rows, array $state, float $deadline, bool &$terms_full ): ?WP_Error {
-		$indexer = new Indexer( (int) $state['terms'], (array) $state['skip_terms'] );
+	public static function work( array $rows, Indexer $indexer, float $deadline, bool &$terms_full ): ?WP_Error {
 		foreach ( $rows as $n => $row ) {
 			if ( $n > 0 && microtime( true ) >= $deadline ) {
 				break;
