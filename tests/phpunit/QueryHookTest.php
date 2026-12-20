@@ -121,7 +121,13 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->assertSame( array( 1, 3 ), $this->rows( '/?s=sourdough' ) );
 		global $wp_query;
 		$this->assertStringNotContainsString( 'post_title LIKE', $wp_query->request );
-		$this->assertLessThanOrEqual( 4, count( $this->ours ) );
+		$this->assertLessThanOrEqual( 5, count( $this->ours ) );
+	}
+
+	public function test_typo_search_is_handled() {
+		add_filter( 'perfsearch_handle_query', '__return_true' );
+		$this->assertSame( array( 1, 3 ), $this->rows( '/?s=sourdouhg' ) );
+		remove_filter( 'perfsearch_handle_query', '__return_true' );
 	}
 
 	public function test_post_type_and_tag() {

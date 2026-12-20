@@ -1,6 +1,6 @@
 <?php
 /**
- * Covers Searcher: F4 steps 1 to 5 on the lab fixture, without typos.
+ * Covers Searcher: F4 steps 1 to 5 on the lab fixture, with swapped letters and typos.
  *
  * @package Performant\SiteSearch
  */
@@ -96,6 +96,53 @@ class SearcherTest extends WP_UnitTestCase {
 		$rows = $this->rows( 'brea' );
 		sort( $rows );
 		$this->assertSame( array( 1, 2, 5 ), $rows );
+	}
+
+	public function test_swapped_missing_and_partial_letters() {
+		foreach ( array( 'sourdouhg', 'sordough', 'sourdoug' ) as $text ) {
+			$this->assertSame( array( 1, 3 ), $this->rows( $text ), $text );
+		}
+		$result = $this->search( 'sourdouhg' );
+		$this->assertSame( 'all', $result['mode'] );
+		$this->assertSame(
+			array(
+				'term'      => 'sourdough',
+				'kind'      => 'swapped',
+				'doc_count' => 2,
+				'weight'    => 0.4,
+			),
+			$result['matches']['sourdouhg'][0]
+		);
+	}
+
+	public function test_typo_in_one_of_two_words() {
+		$this->assertSame( array( 2 ), $this->rows( 'bananna bread' ) );
+	}
+
+	public function test_digit_words_get_no_typo_look_up() {
+		$queries = array();
+		$count   = function ( $sql ) use ( &$queries ) {
+			$queries[] = $sql;
+			return $sql;
+		};
+		add_filter( 'query', $count );
+		$this->search( 'iphone15x' );
+		remove_filter( 'query', $count );
+		foreach ( $queries as $q ) {
+			$this->assertStringNotContainsString( Tables::name( 'trigrams' ), $q );
+			$this->assertStringNotContainsString( 'iphone51x', $q );
+		}
+	}
+
+	public function test_typo_failure_is_an_error() {
+		$break = function ( $sql ) {
+			return false !== strpos( $sql, Tables::name( 'trigrams' ) ) ? 'SELEC broken' : $sql;
+		};
+		add_filter( 'query', $break );
+		$result = $this->search( 'sourdouhg' );
+		remove_filter( 'query', $break );
+		$this->assertWPError( $result );
+		$this->assertSame( 'perfsearch_search_failed', $result->get_error_code() );
 	}
 
 	public function test_ranking() {
@@ -217,7 +264,7 @@ class SearcherTest extends WP_UnitTestCase {
 				return false !== strpos( $q, $posts_table );
 			}
 		);
-		$this->assertCount( 3, $ours );
+		$this->assertCount( 4, $ours );
 		$this->assertCount( 0, $on_posts );
 
 		$queries             = array();
