@@ -29,4 +29,28 @@ class TyposTest extends WP_UnitTestCase {
 		$this->assertLessThanOrEqual( 40, count( Typos::trigrams( str_repeat( 'ab', 20 ) ) ) );
 		$this->assertSame( array( '$aa', 'aaa', 'aa$' ), Typos::trigrams( 'aaaa' ) );
 	}
+
+	public function test_distance_counts_characters() {
+		$this->assertSame( 1, Typos::distance( 'sordough', 'sourdough' ) );
+		$this->assertSame( 2, Typos::distance( 'bananna', 'bananas' ) );
+		$this->assertSame( 1, Typos::distance( 'café', 'cafe' ) );
+		$this->assertSame( 1, Typos::distance( 'привт', 'привет' ) );
+		$this->assertSame( 0, Typos::distance( 'abc', 'abc' ) );
+		$this->assertSame( 2, Typos::distance( 'sourdouhg', 'sourdough' ) );
+	}
+
+	public function test_distance_stops_early_above_max() {
+		$this->assertSame( 3, Typos::distance( 'abcdefgh', 'zyxwvuts', 2 ) );
+		$this->assertSame( 2, Typos::distance( 'bananna', 'bananas', 2 ) );
+	}
+
+	public function test_swaps_exchange_neighbours_after_the_first_letter() {
+		$this->assertSame( array( 'berad', 'braed', 'breda' ), Typos::swaps( 'bread' ) );
+	}
+
+	public function test_swaps_leave_out_no_op_and_short_words() {
+		$this->assertSame( array( 'lteter', 'letetr', 'lettre' ), Typos::swaps( 'letter' ) );
+		$this->assertSame( array(), Typos::swaps( 'ab' ) );
+		$this->assertSame( array( 'acb' ), Typos::swaps( 'abc' ) );
+	}
 }
