@@ -46,16 +46,49 @@ class JobsTest extends WP_UnitTestCase {
 			)
 		);
 		Jobs::start( 'x' );
-		do_action( 'perfsearch_job_x' );
+		$this->run_as_cron( 'x' );
 		$this->assertNotFalse( wp_next_scheduled( 'perfsearch_job_x' ) );
-		wp_unschedule_hook( 'perfsearch_job_x' );
-		Jobs::start( 'x' );
-		do_action( 'perfsearch_job_x' );
+		$this->run_as_cron( 'x' );
 		$this->assertCount( 1, _get_cron_array()[ wp_next_scheduled( 'perfsearch_job_x' ) ]['perfsearch_job_x'] );
-		wp_unschedule_hook( 'perfsearch_job_x' );
-		do_action( 'perfsearch_job_x' );
+		$this->run_as_cron( 'x' );
 		$this->assertSame( 3, $calls );
 		$this->assertFalse( wp_next_scheduled( 'perfsearch_job_x' ) );
+	}
+
+	/**
+	 * What WP-Cron does: the pending event is removed before its hook fires.
+	 *
+	 * @param string $name Job name.
+	 */
+	private function run_as_cron( string $name ): void {
+		wp_unschedule_hook( 'perfsearch_job_' . $name );
+		do_action( 'perfsearch_job_' . $name );
+	}
+
+	public function test_last_error_is_this_jobs_message_even_if_another_failure_is_logged_first() {
+		update_option( Events::OPTION, array(), false );
+		Jobs::register(
+			'x',
+			array(
+				'callback' => function () {
+					throw new \RuntimeException( "Duplicate entry 'sourdough'" );
+				},
+			)
+		);
+		$other = static function ( $value ) {
+			$value[] = array(
+				'time'    => time(),
+				'kind'    => 'failure',
+				'type'    => 'search',
+				'message' => 'another request',
+				'data'    => array(),
+			);
+			return $value;
+		};
+		add_filter( 'pre_update_option_' . Events::OPTION, $other );
+		do_action( 'perfsearch_job_x' );
+		remove_filter( 'pre_update_option_' . Events::OPTION, $other );
+		$this->assertSame( "Duplicate entry '…'", Jobs::status( 'x' )['last_error']['text'] );
 	}
 
 	public function test_scheduling_rules() {

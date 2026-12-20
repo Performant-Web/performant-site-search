@@ -55,6 +55,12 @@ class EventsTest extends WP_UnitTestCase {
 		$this->assertSame( 'Build the index again.', $entry['data']['fix'] );
 	}
 
+	public function test_failure_returns_the_message_it_stored() {
+		$returned = Events::failure( 'search', "near 'x'" );
+		$this->assertSame( "near '…'", $returned );
+		$this->assertSame( $returned, Events::recent( 1 )[0]['message'] );
+	}
+
 	public function test_long_message_is_cut_to_300() {
 		Events::failure( 'search', str_repeat( 'a', 400 ) );
 		$this->assertSame( 300, mb_strlen( Events::recent( 1 )[0]['message'] ) );
