@@ -140,4 +140,13 @@ class ExtractorTest extends WP_UnitTestCase {
 		$this->assertFalse( Extractor::is_searchable( $make( 'hidden' ) ) );
 		$this->assertContains( (int) get_option( 'default_product_cat' ), Extractor::skip_terms() );
 	}
+
+	public function test_indexed_taxonomies_lists_public_ones_only() {
+		register_taxonomy( 'pa_color', 'post', array( 'public' => true ) );
+		$list = \Performant\SiteSearch\Extractor::indexed_taxonomies();
+		$this->assertContains( 'category', $list );
+		$this->assertContains( 'post_tag', $list );
+		$this->assertNotContains( 'post_format', $list );
+		$this->assertNotContains( 'pa_color', $list );
+	}
 }

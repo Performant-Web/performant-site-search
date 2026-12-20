@@ -1,0 +1,213 @@
+<?php
+/**
+ * Notes the posts and terms WordPress says changed and queues them at shutdown (SPEC §8 F2).
+ *
+ * @package Performant\SiteSearch
+ */
+
+namespace Performant\SiteSearch;
+
+use Performant\SiteSearch\Core\Events;
+use Performant\SiteSearch\Jobs\IndexJob;
+use WP_Error;
+use WP_Post;
+
+/**
+ * Nothing is indexed in the request that saves a post: IDs are kept in memory and written once at shutdown.
+ */
+final class Watcher {
+
+	/** Seconds between two queue failures in the event log. */
+	const FAILURE_EVERY = 3600;
+
+	/**
+	 * Post IDs seen this request, as keys.
+	 *
+	 * @var array<int, true>
+	 */
+	private static array $posts = array();
+
+	/**
+	 * Term-taxonomy IDs seen this request, as keys.
+	 *
+	 * @var array<int, true>
+	 */
+	private static array $terms = array();
+
+	/**
+	 * Whether the shutdown callback is added.
+	 *
+	 * @var bool
+	 */
+	private static bool $hooked = false;
+
+	/**
+	 * Adds the hooks.
+	 */
+	public static function register(): void {
+		add_action( 'wp_after_insert_post', array( self::class, 'post_saved' ), 10, 1 );
+		add_action( 'transition_post_status', array( self::class, 'post_transitioned' ), 10, 3 );
+		add_action( 'post_updated', array( self::class, 'post_updated' ), 10, 3 );
+		add_action( 'deleted_post', array( self::class, 'post_id_changed' ), 10, 1 );
+		add_action( 'set_object_terms', array( self::class, 'object_changed' ), 10, 1 );
+		add_action( 'deleted_term_relationships', array( self::class, 'object_changed' ), 10, 1 );
+		add_action( 'edited_term', array( self::class, 'term_edited' ), 10, 3 );
+	}
+
+	/**
+	 * Forgets everything noted (tests).
+	 */
+	public static function reset(): void {
+		self::$posts  = array();
+		self::$terms  = array();
+		self::$hooked = false;
+		remove_action( 'shutdown', array( self::class, 'flush' ), 5 );
+	}
+
+	/**
+	 * Hook: wp_after_insert_post.
+	 *
+	 * @param int|WP_Post $post Post or ID.
+	 */
+	public static function post_saved( $post ): void {
+		self::post_id_changed( is_object( $post ) ? $post->ID : (int) $post );
+	}
+
+	/**
+	 * Hook: transition_post_status.
+	 *
+	 * @param string  $new_status New status.
+	 * @param string  $old_status Old status.
+	 * @param WP_Post $post       The post.
+	 */
+	public static function post_transitioned( $new_status, $old_status, $post ): void {
+		unset( $new_status, $old_status );
+		self::post_saved( $post );
+	}
+
+	/**
+	 * Hook: post_updated. Also notes a post whose type before the update was indexed.
+	 *
+	 * @param int     $post_id Post ID.
+	 * @param WP_Post $after   After.
+	 * @param WP_Post $before  Before.
+	 */
+	public static function post_updated( $post_id, $after, $before ): void {
+		unset( $after );
+		if ( in_array( $before->post_type, Extractor::indexed_types(), true ) ) {
+			self::remember_post( (int) $post_id );
+			return;
+		}
+		self::post_id_changed( (int) $post_id );
+	}
+
+	/**
+	 * Notes a post when its type is indexed.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public static function post_id_changed( $post_id ): void {
+		$type = get_post_type( (int) $post_id );
+		if ( $type && in_array( $type, Extractor::indexed_types(), true ) ) {
+			self::remember_post( (int) $post_id );
+		}
+	}
+
+	/**
+	 * Hook: set_object_terms, deleted_term_relationships. Ignores objects that are not posts.
+	 *
+	 * @param int $object_id Object ID.
+	 */
+	public static function object_changed( $object_id ): void {
+		self::post_id_changed( $object_id );
+	}
+
+	/**
+	 * Hook: edited_term.
+	 *
+	 * @param int    $term_id  Term ID.
+	 * @param int    $tt_id    Term-taxonomy ID.
+	 * @param string $taxonomy Taxonomy.
+	 */
+	public static function term_edited( $term_id, $tt_id, $taxonomy ): void {
+		unset( $term_id );
+		if ( in_array( $taxonomy, Extractor::indexed_taxonomies(), true ) ) {
+			self::$terms[ (int) $tt_id ] = true;
+			self::hook();
+		}
+	}
+
+	/**
+	 * Writes what was noted: the only thing a save costs us.
+	 */
+	public static function flush(): void {
+		$posts = array_keys( self::$posts );
+		$terms = array_keys( self::$terms );
+		self::reset();
+		$error   = null;
+		$batches = array(
+			Queue::POST => $posts,
+			Queue::TERM => $terms,
+		);
+		foreach ( $batches as $kind => $ids ) {
+			$result = Queue::add( $kind, $ids );
+			if ( is_wp_error( $result ) ) {
+				$error = $result;
+				break;
+			}
+		}
+		if ( $error ) {
+			self::fail( $error );
+			return;
+		}
+		IndexJob::request();
+	}
+
+	/**
+	 * Notes one post ID.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	private static function remember_post( int $post_id ): void {
+		self::$posts[ $post_id ] = true;
+		self::hook();
+	}
+
+	/**
+	 * Adds the shutdown callback the first time something is noted.
+	 */
+	private static function hook(): void {
+		if ( ! self::$hooked ) {
+			self::$hooked = true;
+			add_action( 'shutdown', array( self::class, 'flush' ), 5 );
+		}
+	}
+
+	/**
+	 * The queue write failed: log at most once an hour, and stop the index if a table is gone.
+	 *
+	 * @param WP_Error $error The database error.
+	 */
+	private static function fail( WP_Error $error ): void {
+		$message = $error->get_error_message();
+		$logged  = Events::count_since( 'queue', time() - self::FAILURE_EVERY ) > 0;
+		if ( ! $logged ) {
+			Events::failure( 'queue', $message, array( 'fix' => 'Build the index again to restore it.' ) );
+		}
+		$missing = Tables::missing();
+		$gone    = is_array( $missing ) ? array_intersect( $missing, array( 'terms', 'trigrams', 'postings', 'docs', 'queue' ) ) : array();
+		State::write(
+			static function ( array $current ) use ( $gone, $message ) {
+				if ( 'ready' !== $current['index'] ) {
+					return null;
+				}
+				$change = array( 'last_error' => State::error( $message ) );
+				if ( $gone ) {
+					$change['index']      = 'stopped';
+					$change['stopped_by'] = 'table_missing';
+				}
+				return $change;
+			}
+		);
+	}
+}

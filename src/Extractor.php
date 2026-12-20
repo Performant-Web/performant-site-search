@@ -52,6 +52,25 @@ final class Extractor {
 	}
 
 	/**
+	 * Public taxonomies of the indexed post types that the terms field reads (not post_format or pa_*).
+	 *
+	 * @return string[] Slugs, sorted.
+	 */
+	public static function indexed_taxonomies(): array {
+		$found = array();
+		foreach ( self::indexed_types() as $type ) {
+			foreach ( get_object_taxonomies( $type, 'objects' ) as $slug => $taxonomy ) {
+				if ( $taxonomy->public && 'post_format' !== $slug && 0 !== strpos( (string) $slug, 'pa_' ) ) {
+					$found[] = (string) $slug;
+				}
+			}
+		}
+		$found = array_values( array_unique( $found ) );
+		sort( $found, SORT_STRING );
+		return $found;
+	}
+
+	/**
 	 * Whether the post may be in the index. The filter can refuse a post, never admit one.
 	 *
 	 * @param WP_Post $post The post.
@@ -122,12 +141,7 @@ final class Extractor {
 	 * @return string
 	 */
 	private static function terms_text( WP_Post $post, array $skip_terms ): string {
-		$taxonomies = array();
-		foreach ( get_object_taxonomies( $post->post_type, 'objects' ) as $slug => $taxonomy ) {
-			if ( $taxonomy->public && 'post_format' !== $slug && 0 !== strpos( (string) $slug, 'pa_' ) ) {
-				$taxonomies[] = (string) $slug;
-			}
-		}
+		$taxonomies = array_values( array_intersect( self::indexed_taxonomies(), get_object_taxonomies( $post->post_type ) ) );
 		if ( ! $taxonomies ) {
 			return '';
 		}
