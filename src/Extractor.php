@@ -1,0 +1,153 @@
+<?php
+/**
+ * Which posts are indexed, and the four texts of a post (SPEC §8 F1, §9).
+ *
+ * @package Performant\SiteSearch
+ */
+
+namespace Performant\SiteSearch;
+
+use WP_Post;
+
+/**
+ * Static methods only; reads, writes nothing. The searchable-post rule is the first place where
+ * "never reveal text a visitor may not read" (SPEC §6.4) is enforced.
+ */
+final class Extractor {
+
+	const MAX_TERMS         = 50;
+	const MAX_CONTENT_CHARS = 100000;
+	const FIELD_KEYS        = array( 'title', 'excerpt', 'terms', 'content' );
+
+	/**
+	 * Post types a visitor can search for, whatever the owner has ticked.
+	 *
+	 * @return string[] Slugs, sorted.
+	 */
+	public static function eligible_types(): array {
+		$types = array();
+		foreach ( get_post_types( array(), 'objects' ) as $slug => $type ) {
+			if ( 'attachment' !== $slug && is_post_type_viewable( $type ) && ! $type->exclude_from_search ) {
+				$types[] = (string) $slug;
+			}
+		}
+		sort( $types, SORT_STRING );
+		return $types;
+	}
+
+	/**
+	 * Post types that are indexed: the ticked ones that are still eligible, or every eligible one.
+	 *
+	 * @return string[] Slugs, sorted.
+	 */
+	public static function indexed_types(): array {
+		$eligible = self::eligible_types();
+		$settings = get_option( 'perfsearch_settings', array() );
+		if ( ! is_array( $settings ) || ! isset( $settings['post_types'] ) ) {
+			return $eligible;
+		}
+		$types = array_values( array_intersect( $eligible, array_map( 'strval', (array) $settings['post_types'] ) ) );
+		sort( $types, SORT_STRING );
+		return $types;
+	}
+
+	/**
+	 * Whether the post may be in the index. The filter can refuse a post, never admit one.
+	 *
+	 * @param WP_Post $post The post.
+	 * @return bool
+	 */
+	public static function is_searchable( WP_Post $post ): bool {
+		if ( ! in_array( $post->post_type, self::indexed_types(), true )
+			|| 'publish' !== $post->post_status
+			|| '' !== $post->post_password ) {
+			return false;
+		}
+		// WooCommerce stores "Shop only" and "Hidden" as this term (WC_Product_Data_Store_CPT, SPEC §15).
+		if ( 'product' === $post->post_type && has_term( 'exclude-from-search', 'product_visibility', $post ) ) {
+			return false;
+		}
+		return (bool) apply_filters( 'perfsearch_index_post', true, $post );
+	}
+
+	/**
+	 * Term IDs left out of the "terms" field: the default categories everyone has.
+	 *
+	 * @return int[] Sorted ascending.
+	 */
+	public static function skip_terms(): array {
+		$ids = array();
+		foreach ( array( 'default_category', 'default_product_cat' ) as $option ) {
+			$id = (int) get_option( $option, 0 );
+			if ( $id > 0 ) {
+				$ids[] = $id;
+			}
+		}
+		$ids = array_values( array_unique( $ids ) );
+		sort( $ids );
+		return $ids;
+	}
+
+	/**
+	 * The four field texts of a post.
+	 *
+	 * @param WP_Post $post       The post.
+	 * @param int[]   $skip_terms From skip_terms().
+	 * @return array{title:string,excerpt:string,terms:string,content:string}
+	 */
+	public static function fields( WP_Post $post, array $skip_terms ): array {
+		$content = wp_strip_all_tags( strip_shortcodes( $post->post_content ) );
+		$fields  = array(
+			'title'   => $post->post_title,
+			'excerpt' => $post->post_excerpt,
+			'terms'   => self::terms_text( $post, $skip_terms ),
+			'content' => mb_substr( $content, 0, self::MAX_CONTENT_CHARS, 'UTF-8' ),
+		);
+
+		$filtered = apply_filters( 'perfsearch_post_fields', $fields, $post );
+		$filtered = is_array( $filtered ) ? $filtered : array();
+		$result   = array();
+		foreach ( self::FIELD_KEYS as $key ) {
+			$value          = $filtered[ $key ] ?? '';
+			$result[ $key ] = is_scalar( $value ) ? (string) $value : '';
+		}
+		return $result;
+	}
+
+	/**
+	 * Names of the post's public terms, one per line.
+	 *
+	 * @param WP_Post $post       The post.
+	 * @param int[]   $skip_terms Term IDs to leave out.
+	 * @return string
+	 */
+	private static function terms_text( WP_Post $post, array $skip_terms ): string {
+		$taxonomies = array();
+		foreach ( get_object_taxonomies( $post->post_type, 'objects' ) as $slug => $taxonomy ) {
+			if ( $taxonomy->public && 'post_format' !== $slug && 0 !== strpos( (string) $slug, 'pa_' ) ) {
+				$taxonomies[] = (string) $slug;
+			}
+		}
+		if ( ! $taxonomies ) {
+			return '';
+		}
+		$terms = wp_get_object_terms( $post->ID, $taxonomies );
+		if ( ! is_array( $terms ) ) {
+			return '';
+		}
+		$rows = array();
+		foreach ( $terms as $term ) {
+			if ( ! in_array( (int) $term->term_id, $skip_terms, true ) ) {
+				$rows[ (int) $term->term_id ] = (string) $term->name;
+			}
+		}
+		uksort(
+			$rows,
+			static function ( $a, $b ) use ( $rows ) {
+				$by_name = strcmp( $rows[ $a ], $rows[ $b ] );
+				return 0 !== $by_name ? $by_name : $a <=> $b;
+			}
+		);
+		return implode( "\n", array_slice( array_values( $rows ), 0, self::MAX_TERMS ) );
+	}
+}

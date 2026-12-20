@@ -592,7 +592,7 @@ Edge cases to test, each with its expected result: a search of one character ("a
 ## 15. Open questions
 
 1. **The index's real size.** Rows and megabytes per table on the large fixture were not measured for this spec. *The developer records them in milestone 1 (in §10) and confirms the caps of §9 against them.*
-2. **WooCommerce's stored value for "hidden from search".** The term `exclude-from-search` in the `product_visibility` taxonomy is taken from a third party's documentation (§16), not from WooCommerce's source. *The developer confirms it in WooCommerce's source before the product criterion of F1 is built.*
+2. **WooCommerce's stored value for "hidden from search". Answered.** In WooCommerce's `WC_Product_Data_Store_CPT::handle_updated_props()` (`includes/data-stores/class-wc-product-data-store-cpt.php`), catalog visibility "Hidden" stores the `product_visibility` terms `exclude-from-search` and `exclude-from-catalog`, "Shop only" (`catalog`) stores `exclude-from-search`, and "Search results only" stores `exclude-from-catalog`. The §8 rule stands; WooCommerce's source, not the third-party page of §16, is the authority.
 3. **WooCommerce's `orderby` on a product search.** F3 keeps any `orderby` other than empty or `relevance`. What WooCommerce sets on `?s=…&post_type=product` with no sort chosen, and at which `pre_get_posts` priority, was not read. *The developer confirms it in WooCommerce's source before the WooCommerce criterion of F3 is built, and adjusts the priority of 100 if needed.*
 4. **The default block theme used in tests.** *The developer names the newest default block theme shipped with the matrix's "most-common" WordPress in the first results-page issue.*
 

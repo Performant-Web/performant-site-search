@@ -1,0 +1,143 @@
+<?php
+/**
+ * Covers Extractor (SPEC §8 F1, §12 posts 13 to 17).
+ *
+ * @package Performant\SiteSearch
+ */
+
+namespace Performant\SiteSearch\Tests;
+
+use Performant\SiteSearch\Extractor;
+use WP_UnitTestCase;
+
+/**
+ * One test per acceptance row of the Extractor issue.
+ */
+class ExtractorTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		register_post_type( 'lab_recipe', array( 'public' => true ) );
+		register_post_type(
+			'lab_note',
+			array(
+				'public'              => true,
+				'exclude_from_search' => true,
+			)
+		);
+	}
+
+	public function tear_down() {
+		unregister_post_type( 'lab_recipe' );
+		unregister_post_type( 'lab_note' );
+		remove_all_filters( 'perfsearch_index_post' );
+		remove_all_filters( 'perfsearch_post_fields' );
+		remove_shortcode( 'gallery' );
+		delete_option( 'perfsearch_settings' );
+		parent::tear_down();
+	}
+
+	public function test_types_without_a_setting() {
+		$this->assertSame( array( 'lab_recipe', 'page', 'post' ), Extractor::eligible_types() );
+		$this->assertSame( array( 'lab_recipe', 'page', 'post' ), Extractor::indexed_types() );
+	}
+
+	public function test_stored_types_drop_the_ones_that_are_gone() {
+		update_option( 'perfsearch_settings', array( 'post_types' => array( 'post', 'gone' ) ) );
+		$this->assertSame( array( 'post' ), Extractor::indexed_types() );
+		update_option( 'perfsearch_settings', array( 'post_types' => array( 'gone' ) ) );
+		$this->assertSame( array(), Extractor::indexed_types() );
+	}
+
+	public function test_only_a_published_open_post_is_searchable() {
+		$this->assertTrue( Extractor::is_searchable( self::factory()->post->create_and_get() ) );
+		foreach ( array( 'draft', 'pending', 'private', 'trash' ) as $status ) {
+			$post = self::factory()->post->create_and_get( array( 'post_status' => $status ) );
+			$this->assertFalse( Extractor::is_searchable( $post ), $status );
+		}
+		$future = self::factory()->post->create_and_get(
+			array(
+				'post_status' => 'future',
+				'post_date'   => gmdate( 'Y-m-d H:i:s', time() + DAY_IN_SECONDS ),
+			)
+		);
+		$this->assertFalse( Extractor::is_searchable( $future ), 'future' );
+		$locked = self::factory()->post->create_and_get( array( 'post_password' => 'secret' ) );
+		$this->assertFalse( Extractor::is_searchable( $locked ) );
+		$note = self::factory()->post->create_and_get( array( 'post_type' => 'lab_note' ) );
+		$this->assertFalse( Extractor::is_searchable( $note ) );
+	}
+
+	public function test_the_filter_refuses_but_never_admits() {
+		add_filter( 'perfsearch_index_post', '__return_false' );
+		$this->assertFalse( Extractor::is_searchable( self::factory()->post->create_and_get() ) );
+		remove_all_filters( 'perfsearch_index_post' );
+		add_filter( 'perfsearch_index_post', '__return_true' );
+		$draft = self::factory()->post->create_and_get( array( 'post_status' => 'draft' ) );
+		$this->assertFalse( Extractor::is_searchable( $draft ) );
+	}
+
+	public function test_terms_leave_out_defaults_formats_and_cap_at_fifty() {
+		$id = self::factory()->post->create( array( 'post_category' => array( (int) get_option( 'default_category' ) ) ) );
+		wp_set_post_tags( $id, array( 'Baking' ) );
+		set_post_format( $id, 'aside' );
+		$fields = Extractor::fields( get_post( $id ), Extractor::skip_terms() );
+		$this->assertSame( 'Baking', $fields['terms'] );
+
+		$many = self::factory()->post->create();
+		$tags = array();
+		for ( $i = 1; $i <= 60; $i++ ) {
+			$tags[] = sprintf( 'tag%02d', $i );
+		}
+		wp_set_post_tags( $many, $tags );
+		$lines = explode( "\n", Extractor::fields( get_post( $many ), Extractor::skip_terms() )['terms'] );
+		$this->assertCount( 50, $lines );
+		$this->assertSame( 'tag01', $lines[0] );
+		$this->assertSame( 'tag50', $lines[49] );
+	}
+
+	public function test_content_loses_shortcodes_and_tags_and_is_cut() {
+		add_shortcode( 'gallery', '__return_empty_string' );
+		$post = self::factory()->post->create_and_get( array( 'post_content' => '[gallery ids="1"]<p>Fresh <strong>bread</strong></p>' ) );
+		$this->assertSame( 'Fresh bread', trim( Extractor::fields( $post, array() )['content'] ) );
+
+		$long = self::factory()->post->create_and_get( array( 'post_content' => str_repeat( 'é', 150000 ) ) );
+		$this->assertSame( 100000, mb_strlen( Extractor::fields( $long, array() )['content'], 'UTF-8' ) );
+	}
+
+	public function test_the_fields_filter_is_normalized() {
+		add_filter(
+			'perfsearch_post_fields',
+			static function ( $fields ) {
+				$fields['content'] .= ' custom text';
+				unset( $fields['excerpt'] );
+				$fields['extra'] = 'x';
+				return $fields;
+			}
+		);
+		$post   = self::factory()->post->create_and_get( array( 'post_excerpt' => 'Short' ) );
+		$fields = Extractor::fields( $post, array() );
+		$this->assertSame( array( 'title', 'excerpt', 'terms', 'content' ), array_keys( $fields ) );
+		$this->assertStringContainsString( 'custom text', $fields['content'] );
+		$this->assertSame( '', $fields['excerpt'] );
+	}
+
+	public function test_product_visibility_with_woocommerce() {
+		if ( ! function_exists( 'wc_get_product' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
+		$make = static function ( string $visibility ) {
+			$product = new \WC_Product_Simple();
+			$product->set_name( 'Loaf' );
+			$product->set_status( 'publish' );
+			$product->set_catalog_visibility( $visibility );
+			$product->save();
+			return get_post( $product->get_id() );
+		};
+		$this->assertTrue( Extractor::is_searchable( $make( 'visible' ) ) );
+		$this->assertTrue( Extractor::is_searchable( $make( 'search' ) ) );
+		$this->assertFalse( Extractor::is_searchable( $make( 'catalog' ) ) );
+		$this->assertFalse( Extractor::is_searchable( $make( 'hidden' ) ) );
+		$this->assertContains( (int) get_option( 'default_product_cat' ), Extractor::skip_terms() );
+	}
+}
