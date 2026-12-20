@@ -84,6 +84,23 @@ final class Cli {
 	}
 
 	/**
+	 * Works the queue of changed posts to the end, in this process.
+	 *
+	 * @param array<int, string>   $args  Positional arguments.
+	 * @param array<string, mixed> $assoc Named arguments.
+	 */
+	public function update( $args = array(), $assoc = array() ): void {
+		unset( $args, $assoc );
+		$lines = array();
+		$code  = $this->run_update(
+			static function ( string $line ) use ( &$lines ): void {
+				$lines[] = $line;
+			}
+		);
+		$this->report( $code, $lines, 'message' );
+	}
+
+	/**
 	 * Finds the posts the site's search finds, for the text given.
 	 *
 	 * ## OPTIONS
@@ -260,6 +277,54 @@ final class Cli {
 			Lock::free( $token );
 			IndexJob::wake();
 		}
+	}
+
+	/**
+	 * The update logic (SPEC F7 "update"): no waiting for the lock, one failed batch ends it.
+	 *
+	 * @param callable $out Receives each output line.
+	 * @return int Exit code.
+	 */
+	public function run_update( callable $out ): int {
+		if ( 'ready' !== State::get()['index'] ) {
+			$out( "The index isn't ready" );
+			return 1;
+		}
+		$token = Lock::take( 'cli-update' );
+		if ( null === $token ) {
+			$out( 'Another job of ours is running' );
+			return 1;
+		}
+		register_shutdown_function( array( Lock::class, 'free' ), $token );
+		try {
+			do {
+				$result = IndexJob::batch( $token, microtime( true ) + 20 );
+			} while ( 'more' === $result );
+			$state = State::get();
+			if ( 'done' === $result ) {
+				$out( 'The queue is empty. ' . (int) $state['docs'] . ' posts indexed.' );
+				return 0;
+			}
+			$out( $this->update_stopped( $result, $state ) );
+			return 1;
+		} finally {
+			Lock::free( $token );
+			IndexJob::wake();
+		}
+	}
+
+	/**
+	 * Why an update stopped before the queue was empty.
+	 *
+	 * @param string               $result "failed" or "ended".
+	 * @param array<string, mixed> $state  The state, re-read.
+	 */
+	private function update_stopped( string $result, array $state ): string {
+		if ( 'failed' === $result ) {
+			$text = is_array( $state['last_error'] ) ? State::redact( (string) $state['last_error']['text'] ) : 'unknown error';
+			return "The update failed: $text.";
+		}
+		return 'ready' !== $state['index'] ? "The index isn't ready" : 'Another job of ours is running';
 	}
 
 	/**
