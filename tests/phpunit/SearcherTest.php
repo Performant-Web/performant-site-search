@@ -1,0 +1,191 @@
+<?php
+/**
+ * Covers Searcher: F4 steps 1 to 5 on the lab fixture, without typos.
+ *
+ * @package Performant\SiteSearch
+ */
+
+namespace Performant\SiteSearch\Tests;
+
+// phpcs:disable WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing
+
+use Performant\SiteSearch\Extractor;
+use Performant\SiteSearch\Indexer;
+use Performant\SiteSearch\Searcher;
+use Performant\SiteSearch\Tables;
+use WP_UnitTestCase;
+
+require_once dirname( __DIR__ ) . '/fixtures/search/create.php';
+
+/**
+ * Tests for the class of the same name.
+ */
+class SearcherTest extends WP_UnitTestCase {
+
+	/**
+	 * Row => post ID.
+	 *
+	 * @var array<int, int>
+	 */
+	private $ids = array();
+
+	/**
+	 * The state a build would have written.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private $state = array();
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		Tables::drop_all();
+		Tables::ensure();
+		$this->ids = perfsearch_lab_create_fixture();
+		global $wpdb;
+		$indexer = new Indexer( 0, Extractor::skip_terms() );
+		for ( $row = 1; $row <= 12; $row++ ) {
+			$indexer->index( get_post( $this->ids[ $row ] ) );
+		}
+		$this->state = array(
+			'docs'      => (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) ),
+			'total_len' => (int) $wpdb->get_var( 'SELECT SUM(len) FROM ' . Tables::name( 'docs' ) ),
+			'types'     => array( 'post', 'page', 'lab_recipe' ),
+		);
+	}
+
+	public function tear_down() {
+		Tables::drop_all();
+		parent::tear_down();
+	}
+
+	/**
+	 * Searches the three covered types.
+	 *
+	 * @param string $text The text.
+	 */
+	private function search( string $text ) {
+		return Searcher::search( $text, array( 'post', 'page', 'lab_recipe' ), $this->state );
+	}
+
+	/**
+	 * Row numbers of the result, in order.
+	 *
+	 * @param string $text The text.
+	 */
+	private function rows( string $text ): array {
+		$result = $this->search( $text );
+		$this->assertIsArray( $result, is_wp_error( $result ) ? $result->get_error_message() : '' );
+		$flip = array_flip( $this->ids );
+		return array_map(
+			function ( $r ) use ( $flip ) {
+				return $flip[ $r['id'] ];
+			},
+			$result['rows']
+		);
+	}
+
+	public function test_whole_and_partial_word() {
+		$this->assertSame( array( 1, 3 ), $this->rows( 'sourdough' ) );
+		$this->assertSame( array( 1, 3 ), $this->rows( 'sourdoug' ) );
+	}
+
+	public function test_typo_finds_nothing_and_short_prefix() {
+		$this->assertSame( array(), $this->rows( 'bred' ) );
+		$rows = $this->rows( 'brea' );
+		sort( $rows );
+		$this->assertSame( array( 1, 2, 5 ), $rows );
+	}
+
+	public function test_ranking() {
+		$this->assertSame( array( 5, 4 ), $this->rows( 'tomato' ) );
+		$this->assertSame( array( 6, 10 ), $this->rows( 'winter' ) );
+	}
+
+	public function test_any_mode() {
+		$result = $this->search( 'sourdough tomatoes' );
+		$this->assertSame( 'any', $result['mode'] );
+		$rows = $this->rows( 'sourdough tomatoes' );
+		sort( $rows );
+		$this->assertSame( array( 1, 3, 4 ), $rows );
+	}
+
+	public function test_common_words() {
+		$result = $this->search( 'the sourdough' );
+		$this->assertSame( array( 'the' ), $result['dropped'] );
+		$this->assertSame( array( 1, 3 ), $this->rows( 'the sourdough' ) );
+		$this->assertCount( 12, $this->search( 'the' )['rows'] );
+	}
+
+	public function test_accents_and_other_words() {
+		foreach ( array( 'cafe', 'café', 'CAFÉ' ) as $text ) {
+			$this->assertSame( array( 8 ), $this->rows( $text ) );
+		}
+		$baking = $this->rows( 'baking' );
+		sort( $baking );
+		$this->assertSame( array( 1, 2 ), $baking );
+		$this->assertSame( array( 11 ), $this->rows( 'flatbread' ) );
+	}
+
+	public function test_first_eight_words() {
+		$result = $this->search( 'one two three four five six seven eight nine ten' );
+		$this->assertSame( array( 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight' ), $result['words'] );
+	}
+
+	public function test_results_filter() {
+		$filter = function ( $ids ) {
+			$ids   = array_reverse( $ids );
+			$ids[] = 999999;
+			return $ids;
+		};
+		add_filter( 'perfsearch_results', $filter );
+		$result = $this->search( 'sourdough' );
+		remove_filter( 'perfsearch_results', $filter );
+		$this->assertSame( array( $this->ids[3], $this->ids[1] ), wp_list_pluck( $result['rows'], 'id' ) );
+		$this->assertSame( 2, $result['total'] );
+	}
+
+	public function test_failure_is_an_error() {
+		$break = function ( $sql ) {
+			return false !== strpos( $sql, 'SUM(r.s)' ) ? 'SELEC broken' : $sql;
+		};
+		add_filter( 'query', $break );
+		$result = $this->search( 'sourdough' );
+		remove_filter( 'query', $break );
+		$this->assertWPError( $result );
+		$this->assertSame( 'perfsearch_search_failed', $result->get_error_code() );
+	}
+
+	public function test_statement_counts() {
+		global $wpdb;
+		$queries = array();
+		$count   = function ( $sql ) use ( &$queries ) {
+			$queries[] = $sql;
+			return $sql;
+		};
+		add_filter( 'query', $count );
+		$this->search( 'sourdough' );
+		$posts_table = $wpdb->posts;
+		$ours        = array_filter(
+			$queries,
+			function ( $q ) {
+				return false !== strpos( $q, Tables::name( 'terms' ) ) || false !== strpos( $q, Tables::name( 'postings' ) );
+			}
+		);
+		$on_posts    = array_filter(
+			$queries,
+			function ( $q ) use ( $posts_table ) {
+				return false !== strpos( $q, $posts_table );
+			}
+		);
+		$this->assertCount( 3, $ours );
+		$this->assertCount( 0, $on_posts );
+
+		$queries             = array();
+		$this->state['docs'] = 0;
+		$this->search( 'sourdough' );
+		remove_filter( 'query', $count );
+		$this->assertCount( 0, $queries );
+	}
+}
