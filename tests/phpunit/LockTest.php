@@ -129,6 +129,22 @@ class LockTest extends WP_UnitTestCase {
 		$this->assertNull( Lock::current() );
 	}
 
+	public function test_an_empty_token_never_holds_a_corrupt_lock() {
+		// A row that does not unserialize decodes to token '', so an empty token must not match it.
+		add_option( Lock::OPTION, 'not-a-serialized-lock', '', false );
+		$this->assertFalse( Lock::heartbeat( '' ) );
+		Lock::free( '' );
+		$this->assertSame( 'not-a-serialized-lock', $this->raw_lock() );
+	}
+
+	/**
+	 * The stored option value, exactly as it is in the database.
+	 */
+	private function raw_lock(): string {
+		global $wpdb;
+		return (string) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", Lock::OPTION ) );
+	}
+
 	public function test_a_database_error_in_take_returns_null() {
 		add_filter(
 			'query',
