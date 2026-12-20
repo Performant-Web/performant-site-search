@@ -111,6 +111,44 @@ class SearcherTest extends WP_UnitTestCase {
 		$this->assertSame( array( 1, 3, 4 ), $rows );
 	}
 
+	public function test_unmatched_word_counts_as_missing() {
+		$result = $this->search( 'sourdough zzzz' );
+		$this->assertSame( 'any', $result['mode'] );
+		$this->assertSame( array( 1, 3 ), $this->rows( 'sourdough zzzz' ) );
+		$this->assertSame( array(), $result['matches']['zzzz'] );
+	}
+
+	public function test_unmatched_word_with_two_matched_words_keeps_any_mode() {
+		$result = $this->search( 'bread sourdough zzzz' );
+		$this->assertSame( 'any', $result['mode'] );
+		$rows = $this->rows( 'bread sourdough zzzz' );
+		$this->assertSame( 1, $rows[0] );
+		$rest = array_slice( $rows, 1 );
+		sort( $rest );
+		$this->assertSame( array( 2, 3, 5 ), $rest );
+		$this->assertNotContains( 11, $rows );
+	}
+
+	public function test_only_unmatched_words_find_nothing_and_skip_ranking() {
+		$queries = array();
+		$count   = function ( $sql ) use ( &$queries ) {
+			$queries[] = $sql;
+			return $sql;
+		};
+		add_filter( 'query', $count );
+		$result = $this->search( 'zzzz' );
+		remove_filter( 'query', $count );
+		$this->assertSame( array(), $result['rows'] );
+		$this->assertSame( 0, $result['total'] );
+		$ranking = array_filter(
+			$queries,
+			function ( $q ) {
+				return false !== strpos( $q, 'SUM(r.s)' );
+			}
+		);
+		$this->assertCount( 0, $ranking );
+	}
+
 	public function test_common_words() {
 		$result = $this->search( 'the sourdough' );
 		$this->assertSame( array( 'the' ), $result['dropped'] );
