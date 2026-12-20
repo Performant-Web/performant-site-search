@@ -24,6 +24,18 @@ final class Dictionary {
 	/** At most this many longer dictionary words per query word. */
 	const PREFIX_LIMIT = 10;
 
+	/** Typo look-ups use query words of at least this many characters (and no digit): one typo. */
+	const TYPO_MIN_CHARS = 5;
+
+	/** Query words of at least this many characters may have two typos. */
+	const TWO_TYPOS_MIN_CHARS = 9;
+
+	/** Trigram candidates read per query word, before the distance check. */
+	const TYPO_CANDIDATES = 200;
+
+	/** At most this many typo matches per query word. */
+	const TYPO_LIMIT = 5;
+
 	/**
 	 * Dictionary words equal to any of the given words, with a doc_count above 0.
 	 *
@@ -97,6 +109,95 @@ final class Dictionary {
 			);
 		}
 		return $found;
+	}
+
+	/**
+	 * For each given word of TYPO_MIN_CHARS characters or more with no digit, the dictionary words one typo away
+	 * (two for TWO_TYPOS_MIN_CHARS or more) that start with the same letter: candidates from the trigrams
+	 * in one statement, then checked by Typos::distance(). At most TYPO_LIMIT per word: fewest typos, highest
+	 * doc_count, then term in binary order. Words with no match are left out.
+	 *
+	 * @param string[] $words Words from the Tokenizer.
+	 * @return array<string, array<string, array{term_id: int, doc_count: int, typos: int}>>|WP_Error By query word, then term; or the database's error.
+	 */
+	public static function typos( array $words ) {
+		$max_by_word = array();
+		foreach ( array_unique( $words ) as $word ) {
+			$length = mb_strlen( $word, 'UTF-8' );
+			if ( $length >= self::TYPO_MIN_CHARS && ! preg_match( '/\p{N}/u', $word ) ) {
+				$max_by_word[ $word ] = $length >= self::TWO_TYPOS_MIN_CHARS ? 2 : 1;
+			}
+		}
+		if ( ! $max_by_word ) {
+			return array();
+		}
+
+		$rows = self::run( self::typo_statement( $max_by_word ) );
+		if ( is_wp_error( $rows ) ) {
+			return $rows;
+		}
+
+		$matches = array();
+		foreach ( $rows as $row ) {
+			$word  = (string) $row['query_word'];
+			$typos = Typos::distance( $word, $row['term'], $max_by_word[ $word ] );
+			if ( $typos >= 1 && $typos <= $max_by_word[ $word ] ) {
+				$matches[ $word ][] = array(
+					'term'      => $row['term'],
+					'term_id'   => (int) $row['term_id'],
+					'doc_count' => (int) $row['doc_count'],
+					'typos'     => $typos,
+				);
+			}
+		}
+
+		$found = array();
+		foreach ( $matches as $word => $list ) {
+			usort(
+				$list,
+				static function ( $a, $b ) {
+					$order = array( $a['typos'], $b['doc_count'] ) <=> array( $b['typos'], $a['doc_count'] );
+					return 0 !== $order ? $order : strcmp( $a['term'], $b['term'] );
+				}
+			);
+			foreach ( array_slice( $list, 0, self::TYPO_LIMIT ) as $match ) {
+				$found[ $word ][ $match['term'] ] = array(
+					'term_id'   => $match['term_id'],
+					'doc_count' => $match['doc_count'],
+					'typos'     => $match['typos'],
+				);
+			}
+		}
+		return $found;
+	}
+
+	/**
+	 * One UNION ALL of one candidate query per word.
+	 *
+	 * @param array<string, int> $max_by_word Query word => the most typos allowed.
+	 * @return string A prepared statement.
+	 */
+	private static function typo_statement( array $max_by_word ): string {
+		global $wpdb;
+		$terms = Tables::name( 'terms' );
+		$grams = Tables::name( 'trigrams' );
+		$parts = array();
+		foreach ( $max_by_word as $word => $max ) {
+			$word     = (string) $word;
+			$length   = mb_strlen( $word, 'UTF-8' );
+			$trigrams = Typos::trigrams( $word );
+			$marks    = implode( ', ', array_fill( 0, count( $trigrams ), '%s' ) );
+			$args     = array_merge(
+				array( $word ),
+				$trigrams,
+				array( $length - $max, $length + $max, $wpdb->esc_like( mb_substr( $word, 0, 1, 'UTF-8' ) ) . '%', max( 1, count( $trigrams ) - 3 * $max ) )
+			);
+			$parts[]  = '(' . $wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- the placeholders are built from the trigram count.
+				"SELECT %s AS query_word, t.term_id, t.term, t.doc_count FROM $grams g JOIN $terms t ON t.term_id = g.term_id WHERE g.gram IN ( $marks ) AND t.len BETWEEN %d AND %d AND t.doc_count > 0 AND t.term LIKE %s GROUP BY t.term_id HAVING COUNT(*) >= %d ORDER BY COUNT(*) DESC, t.doc_count DESC, t.term ASC LIMIT " . self::TYPO_CANDIDATES,
+				...$args
+			) . ')';
+		}
+		return implode( ' UNION ALL ', $parts );
 	}
 
 	/**

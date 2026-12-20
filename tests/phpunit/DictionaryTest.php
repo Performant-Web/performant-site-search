@@ -11,6 +11,7 @@ namespace Performant\SiteSearch\Tests;
 
 use Performant\SiteSearch\Dictionary;
 use Performant\SiteSearch\Tables;
+use Performant\SiteSearch\Typos;
 use WP_Error;
 use WP_UnitTestCase;
 
@@ -45,6 +46,15 @@ class DictionaryTest extends WP_UnitTestCase {
 			array( '%s', '%d', '%d' )
 		);
 		return (int) $wpdb->insert_id;
+	}
+
+	private function store_with_grams( string $term, int $doc_count = 1 ): int {
+		global $wpdb;
+		$id = $this->store( $term, $doc_count );
+		foreach ( Typos::trigrams( $term ) as $gram ) {
+			$wpdb->insert( Tables::name( 'trigrams' ), array( 'gram' => $gram, 'term_id' => $id ), array( '%s', '%d' ) );
+		}
+		return $id;
 	}
 
 	private function queries(): int {
@@ -158,6 +168,88 @@ class DictionaryTest extends WP_UnitTestCase {
 		};
 		add_filter( 'query', $fail );
 		$result = Dictionary::prefixes( array( 'bread' ) );
+		remove_filter( 'query', $fail );
+
+		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'perfsearch_db', $result->get_error_code() );
+	}
+
+	public function test_typos_finds_a_missing_letter() {
+		$id = $this->store_with_grams( 'sourdough', 2 );
+		$this->assertSame(
+			array( 'sordough' => array( 'sourdough' => array( 'term_id' => $id, 'doc_count' => 2, 'typos' => 1 ) ) ),
+			Dictionary::typos( array( 'sordough' ) )
+		);
+	}
+
+	public function test_typos_one_typo_for_seven_letters_excludes_distance_two() {
+		$banana = $this->store_with_grams( 'banana' );
+		$this->store_with_grams( 'bananas' );
+		$found = Dictionary::typos( array( 'bananna' ) );
+		$this->assertSame( array( 'banana' => array( 'term_id' => $banana, 'doc_count' => 1, 'typos' => 1 ) ), $found['bananna'] );
+	}
+
+	public function test_typos_skips_short_and_digit_words_without_a_statement() {
+		$this->store_with_grams( 'bread' );
+		$before = $this->queries();
+		$this->assertSame( array(), Dictionary::typos( array( 'bred', 'iphone15x' ) ) );
+		$this->assertSame( $before, $this->queries() );
+	}
+
+	public function test_typos_runs_one_statement_for_all_words() {
+		$this->store_with_grams( 'sourdough' );
+		$this->store_with_grams( 'banana' );
+		$before = $this->queries();
+		$found  = Dictionary::typos( array( 'sourdough', 'bananna' ) );
+		$this->assertSame( 1, $this->queries() - $before );
+		$this->assertSame( array( 'bananna' ), array_keys( $found ) );
+	}
+
+	public function test_typos_needs_the_same_first_letter() {
+		$this->store_with_grams( 'sourdough' );
+		$this->assertSame( array(), Dictionary::typos( array( 'xourdough' ) ) );
+	}
+
+	public function test_typos_ten_letters_allow_two_typos_but_not_three() {
+		$one   = $this->store_with_grams( 'abcdefghij' );
+		$two   = $this->store_with_grams( 'abcdefghxy' );
+		$three = $this->store_with_grams( 'abcdefgxyz' );
+		$found = Dictionary::typos( array( 'abcdefghik' ) );
+		$this->assertSame(
+			array( 'abcdefghij' => array( 'term_id' => $one, 'doc_count' => 1, 'typos' => 1 ), 'abcdefghxy' => array( 'term_id' => $two, 'doc_count' => 1, 'typos' => 2 ) ),
+			$found['abcdefghik']
+		);
+		$this->assertArrayNotHasKey( 'abcdefgxyz', $found['abcdefghik'] );
+		$this->assertNotSame( $three, 0 );
+	}
+
+	public function test_typos_keeps_five_by_typos_then_doc_count_then_term() {
+		foreach ( array( 'plantb' => 1, 'plantc' => 3, 'plantd' => 3, 'plante' => 2, 'plantf' => 1, 'plantg' => 1, 'plantx' => 9 ) as $term => $count ) {
+			$this->store_with_grams( $term, $count );
+		}
+		$found = Dictionary::typos( array( 'plantz' ) );
+		$this->assertSame( array( 'plantx', 'plantc', 'plantd', 'plante', 'plantb' ), array_keys( $found['plantz'] ) );
+	}
+
+	public function test_typos_never_returns_a_word_with_doc_count_zero() {
+		$this->store_with_grams( 'banana', 0 );
+		$this->assertSame( array(), Dictionary::typos( array( 'bananna' ) ) );
+	}
+
+	public function test_typos_works_in_characters_not_bytes() {
+		$id = $this->store_with_grams( 'привет' );
+		$this->assertSame(
+			array( 'привт' => array( 'привет' => array( 'term_id' => $id, 'doc_count' => 1, 'typos' => 1 ) ) ),
+			Dictionary::typos( array( 'привт' ) )
+		);
+	}
+
+	public function test_a_failing_typos_statement_returns_the_database_error() {
+		$fail = function () {
+			return 'SELECT no_such_column_perfsearch FROM ' . Tables::name( 'terms' );
+		};
+		add_filter( 'query', $fail );
+		$result = Dictionary::typos( array( 'bananna' ) );
 		remove_filter( 'query', $fail );
 
 		$this->assertInstanceOf( WP_Error::class, $result );
