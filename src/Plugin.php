@@ -30,6 +30,8 @@ final class Plugin {
 
 		Jobs\BuildJob::register();
 		Jobs\IndexJob::register();
+		// Outside the db_version check: a site whose tables failed can still ask for a build.
+		Rest::register();
 
 		// Sites without tables pay nothing (SPEC F2): the option is autoloaded, so the autoload cache answers and no row is read.
 		if ( isset( wp_load_alloptions()['perfsearch_db_version'] ) ) {
