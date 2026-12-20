@@ -8,6 +8,7 @@
 namespace Performant\SiteSearch;
 
 use Performant\SiteSearch\Core\Rest as Routes;
+use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Jobs\BuildJob;
 use Performant\SiteSearch\Jobs\IndexJob;
 use Performant\SiteSearch\Jobs\Lock;
@@ -64,6 +65,22 @@ final class Rest {
 			array(
 				'methods'  => WP_REST_Server::CREATABLE,
 				'callback' => array( self::class, 'cancel' ),
+			)
+		);
+		Routes::route(
+			'/settings',
+			array(
+				'methods'  => WP_REST_Server::CREATABLE,
+				'callback' => array( self::class, 'settings' ),
+				'args'     => array(
+					'post_types'          => array(
+						'type'  => 'array',
+						'items' => array( 'type' => 'string' ),
+					),
+					'log'                 => array( 'type' => 'boolean' ),
+					'log_offer_dismissed' => array( 'type' => 'boolean' ),
+					'keep_data'           => array( 'type' => 'boolean' ),
+				),
 			)
 		);
 		Routes::route(
@@ -158,6 +175,72 @@ final class Rest {
 			return Routes::error( 'perfsearch_state', State::redact( $result->get_error_message() ), 500 );
 		}
 		return self::status();
+	}
+
+	/**
+	 * POST /settings: saves the given settings (SPEC F6).
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function settings( WP_REST_Request $request ) {
+		$input = array();
+		foreach ( array( 'post_types', 'log', 'log_offer_dismissed', 'keep_data' ) as $key ) {
+			if ( null !== $request->get_param( $key ) ) {
+				$input[ $key ] = $request->get_param( $key );
+			}
+		}
+		$result = self::save_settings( $input );
+		if ( is_wp_error( $result ) ) {
+			return $result;
+		}
+		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * The one save path: validates everything first, writes, and starts a build when the indexed types changed.
+	 *
+	 * @param array<string, mixed> $input Any of post_types, log, log_offer_dismissed, keep_data.
+	 * @return array<string, mixed>|WP_Error
+	 */
+	public static function save_settings( array $input ) {
+		$changes = array();
+		if ( array_key_exists( 'post_types', $input ) ) {
+			$types = Extractor::check_types( (array) $input['post_types'] );
+			if ( is_wp_error( $types ) ) {
+				$types->add_data( array_merge( (array) $types->get_error_data(), array( 'field' => 'post_types' ) ) );
+				return $types;
+			}
+			$changes['post_types'] = $types;
+		}
+		foreach ( array( 'log', 'log_offer_dismissed' ) as $key ) {
+			if ( isset( $input[ $key ] ) ) {
+				$changes[ $key ] = (bool) $input[ $key ];
+			}
+		}
+		$before = Extractor::indexed_types();
+		Settings::update( $changes );
+		if ( isset( $input['keep_data'] ) ) {
+			Settings::set_keep_data( (bool) $input['keep_data'] );
+		}
+		$started = false;
+		if ( Extractor::indexed_types() !== $before ) {
+			$id = BuildJob::request();
+			if ( is_wp_error( $id ) ) {
+				return Routes::error( 'perfsearch_state', State::redact( $id->get_error_message() ), 500 );
+			}
+			$started = true;
+		}
+		$saved = Settings::get();
+		return array(
+			'settings'      => array(
+				'post_types'          => $saved['post_types'],
+				'log'                 => (bool) $saved['log'],
+				'log_offer_dismissed' => (bool) $saved['log_offer_dismissed'],
+			),
+			'keep_data'     => Settings::keep_data(),
+			'build_started' => $started,
+		);
 	}
 
 	/**

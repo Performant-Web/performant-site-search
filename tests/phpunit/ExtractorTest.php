@@ -42,6 +42,29 @@ class ExtractorTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'lab_recipe', 'page', 'post' ), Extractor::indexed_types() );
 	}
 
+	public function test_check_types() {
+		$this->assertSame( 'perfsearch_no_types', Extractor::check_types( array() )->get_error_code() );
+		$this->assertSame( 'perfsearch_bad_type', Extractor::check_types( array( 'post', 'nope' ) )->get_error_code() );
+		$this->assertNull( Extractor::check_types( array( 'post', 'page', 'lab_recipe' ) ) );
+		$this->assertSame( array( 'page', 'post' ), Extractor::check_types( array( 'page', 'post', 'post' ) ) );
+	}
+
+	public function test_check_types_limit() {
+		$slugs = array();
+		for ( $i = 0; $i < 29; $i++ ) {
+			register_post_type( 'lab_x' . $i, array( 'public' => true ) );
+			$slugs[] = 'lab_x' . $i;
+		}
+		$eligible = Extractor::eligible_types();
+		$this->assertCount( 32, $eligible );
+		$result = Extractor::check_types( array_slice( $eligible, 0, 31 ) );
+		$this->assertSame( 'perfsearch_too_many_types', $result->get_error_code() );
+		$this->assertNull( Extractor::check_types( $eligible ) );
+		foreach ( $slugs as $slug ) {
+			unregister_post_type( $slug );
+		}
+	}
+
 	public function test_stored_types_drop_the_ones_that_are_gone() {
 		update_option( 'perfsearch_settings', array( 'post_types' => array( 'post', 'gone' ) ) );
 		$this->assertSame( array( 'post' ), Extractor::indexed_types() );

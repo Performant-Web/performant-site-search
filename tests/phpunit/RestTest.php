@@ -13,8 +13,10 @@ namespace Performant\SiteSearch\Tests;
 
 use Performant\SiteSearch\Cli;
 use Performant\SiteSearch\Core\Events;
+use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Jobs\BuildJob;
 use Performant\SiteSearch\Jobs\Lock;
+use Performant\SiteSearch\Searcher;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use WP_REST_Request;
@@ -45,6 +47,7 @@ class RestTest extends WP_UnitTestCase {
 		Lock::clear();
 		Events::clear();
 		delete_option( State::OPTION );
+		delete_option( 'perfsearch_settings' );
 		update_option( 'perfsearch_db_version', 1 );
 		$GLOBALS['wp_rest_server'] = null;
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
@@ -58,6 +61,8 @@ class RestTest extends WP_UnitTestCase {
 		Tables::drop_all();
 		$this->delete_posts();
 		delete_option( State::OPTION );
+		delete_option( 'perfsearch_settings' );
+		delete_option( 'perfsearch_keep_data' );
 		delete_option( 'perfsearch_db_version' );
 		parent::tear_down();
 	}
@@ -97,6 +102,7 @@ class RestTest extends WP_UnitTestCase {
 			array( 'POST', '/jobs/cancel', array() ),
 			array( 'GET', '/test', array( 'q' => 'sourdough' ) ),
 			array( 'POST', '/build', array() ),
+			array( 'POST', '/settings', array() ),
 		);
 		$admin  = get_current_user_id();
 		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
@@ -174,6 +180,46 @@ class RestTest extends WP_UnitTestCase {
 
 		$this->set_state( array( 'index' => 'ready' ) );
 		$this->assertSame( 200, $this->request( 'POST', '/update' )->get_status() );
+	}
+
+	public function test_settings_search_in_starts_a_build() {
+		$this->build_lab();
+		$old      = State::get()['build_id'];
+		$response = $this->request( 'POST', '/settings', array( 'post_types' => array( 'post', 'lab_recipe' ) ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( $response->get_data()['build_started'] );
+		$this->assertSame( array( 'lab_recipe', 'post' ), $response->get_data()['settings']['post_types'] );
+		$this->assertSame( 'building', State::get()['index'] );
+		$this->assertNotSame( $old, State::get()['build_id'] );
+		while ( BuildJob::run( microtime( true ) + 20 ) ) {
+			continue;
+		}
+		$state  = State::get();
+		$result = Searcher::search( 'sourdough', Searcher::covered_types( $state ), $state );
+		$this->assertSame( array( $this->ids[1] ), wp_list_pluck( $result['rows'], 'id' ) );
+		$this->assertSame( 10, $state['docs'] );
+	}
+
+	public function test_settings_refused_changes_nothing() {
+		$this->build_lab();
+		$id       = State::get()['build_id'];
+		$response = $this->request( 'POST', '/settings', array( 'post_types' => array() ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfsearch_no_types', $response->get_data()['code'] );
+		$this->assertSame( 'post_types', $response->get_data()['data']['field'] );
+		$this->assertNull( Settings::get()['post_types'] );
+		$this->assertSame( 'ready', State::get()['index'] );
+		$this->assertSame( $id, State::get()['build_id'] );
+	}
+
+	public function test_settings_log_alone() {
+		$this->build_lab();
+		$response = $this->request( 'POST', '/settings', array( 'log' => true ) );
+		$this->assertSame( 200, $response->get_status() );
+		$data = $response->get_data();
+		$this->assertTrue( $data['settings']['log'] );
+		$this->assertFalse( $data['build_started'] );
+		$this->assertSame( 'ready', State::get()['index'] );
 	}
 
 	public function test_search_on_the_built_lab() {
