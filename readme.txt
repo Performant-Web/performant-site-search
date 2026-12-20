@@ -21,3 +21,4 @@ Performant Site Search is in development and not yet released.
 * Search: a query with a word no post contains now counts that word as missing, so it uses any-word matching when no post has every word (SPEC §8 F4).
 * WooCommerce: the plugin declares it works with high-performance order storage and the cart and checkout blocks, and a product search keeps the shopper's sort and otherwise shows our order (SPEC §8 F3, §11).
 * WP-CLI: `wp performant-search search <text>` finds the posts the site's search finds.
+* WP-CLI: `wp performant-search update` works the queue of changed posts to the end.

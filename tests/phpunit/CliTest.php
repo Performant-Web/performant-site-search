@@ -15,6 +15,7 @@ use Performant\SiteSearch\Jobs\BuildJob;
 use Performant\SiteSearch\Jobs\IndexJob;
 use Performant\SiteSearch\Jobs\Lock;
 use Performant\SiteSearch\Queue;
+use Performant\SiteSearch\Searcher;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use WP_UnitTestCase;
@@ -325,5 +326,73 @@ class CliTest extends WP_UnitTestCase {
 		$this->build();
 		$this->assertSame( 0, $this->search( 'sourdough' ) );
 		$this->assertSame( 'Sourdough bread[31m', $this->rows[0]['title'] );
+	}
+
+	private function ready_with_queue( int $n ): void {
+		$this->posts( $n );
+		$this->build();
+		Queue::add( Queue::POST, get_posts( array( 'fields' => 'ids', 'numberposts' => -1 ) ) );
+	}
+
+	private function queue_size(): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'queue' ) );
+	}
+
+	public function test_update_works_a_changed_post() {
+		$id = self::factory()->post->create( array( 'post_title' => 'Summer soup' ) );
+		$this->build();
+		wp_update_post( array( 'ID' => $id, 'post_title' => 'Winter stew' ) );
+		Queue::add( Queue::POST, array( $id ) );
+		$this->assertSame( 0, ( new Cli() )->run_update( $this->out() ) );
+		$this->assertSame( 0, $this->queue_size() );
+		$state  = State::get();
+		$result = Searcher::search( 'stew', Searcher::covered_types( $state ), $state );
+		$this->assertSame( array( $id ), array_map( 'intval', array_column( $result['rows'], 'id' ) ) );
+		$this->assertNull( Lock::current() );
+	}
+
+	public function test_update_works_250_rows_in_one_call() {
+		$this->ready_with_queue( 250 );
+		$this->assertSame( 0, ( new Cli() )->run_update( $this->out() ) );
+		$this->assertSame( 0, $this->queue_size() );
+		$this->assertSame( 'The queue is empty. 250 posts indexed.', $this->last() );
+		$this->assertNull( Lock::current() );
+	}
+
+	public function test_update_refuses_when_not_ready() {
+		foreach ( array( 'building', 'stopped' ) as $index ) {
+			delete_option( 'perfsearch_lock' );
+			State::write( fn() => array( 'index' => $index ) );
+			$this->assertSame( 1, ( new Cli() )->run_update( $this->out() ) );
+			$this->assertSame( "The index isn't ready", $this->last() );
+			$this->assertFalse( get_option( 'perfsearch_lock' ) );
+			$this->assertNull( Lock::current() );
+		}
+	}
+
+	public function test_update_stops_when_another_holder_has_the_lock() {
+		$this->ready_with_queue( 3 );
+		$this->assertNotNull( Lock::take( 'index' ) );
+		$this->assertSame( 1, ( new Cli() )->run_update( $this->out() ) );
+		$this->assertSame( 'Another job of ours is running', $this->last() );
+		$this->assertSame( 3, $this->queue_size() );
+	}
+
+	public function test_failing_inserts_stop_the_update() {
+		$this->ready_with_queue( 3 );
+		add_filter(
+			'query',
+			function ( $sql ) {
+				if ( str_starts_with( ltrim( $sql ), 'INSERT' ) && str_contains( $sql, Tables::name( 'postings' ) ) ) {
+					return 'INSERT INTO nonexistent_table_x VALUES (1)';
+				}
+				return $sql;
+			}
+		);
+		$this->assertSame( 1, ( new Cli() )->run_update( $this->out() ) );
+		$this->assertStringStartsWith( 'The update failed:', $this->last() );
+		$this->assertStringNotContainsString( 'nonexistent_table_x', $this->last() );
+		$this->assertNull( Lock::current() );
 	}
 }
