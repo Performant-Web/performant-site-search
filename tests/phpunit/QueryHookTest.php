@@ -12,6 +12,7 @@ namespace Performant\SiteSearch\Tests;
 use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
+use Performant\SiteSearch\Jobs\BuildJob;
 use Performant\SiteSearch\QueryHook;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
@@ -296,5 +297,76 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->ours = array();
 		$this->rows( '/?s=sourdough' );
 		$this->assertCount( 0, $this->ours );
+	}
+
+	/**
+	 * Builds the six WooCommerce products of SPEC §15.3 and the index over them.
+	 *
+	 * @return array<string, int> Name => product ID.
+	 */
+	private function make_products(): array {
+		if ( ! function_exists( 'wc_get_product' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
+		$ids = array();
+		foreach ( array(
+			'Bread knife'  => array( '25', 'visible' ),
+			'Chef knife'   => array( '40', 'visible' ),
+			'Paring knife' => array( '12', 'visible' ),
+			'Hidden knife' => array( '30', 'hidden' ),
+			'Shop knife'   => array( '31', 'catalog' ),
+			'Bread tin'    => array( '8', 'visible' ),
+		) as $name => $data ) {
+			$product = new \WC_Product_Simple();
+			$product->set_name( $name );
+			$product->set_status( 'publish' );
+			$product->set_regular_price( $data[0] );
+			$product->set_catalog_visibility( $data[1] );
+			$product->save();
+			$ids[ $name ] = $product->get_id();
+		}
+		BuildJob::request();
+		BuildJob::run( microtime( true ) + 60 );
+		wp_cache_delete( State::OPTION, 'options' );
+		$this->assertSame( 'ready', State::get()['index'] );
+		return $ids;
+	}
+
+	/**
+	 * Titles of the main query's posts.
+	 *
+	 * @param string $url The URL.
+	 * @return string[]
+	 */
+	private function titles( string $url ): array {
+		$this->go_to( $url );
+		global $wp_query;
+		return wp_list_pluck( $wp_query->posts, 'post_title' );
+	}
+
+	public function test_product_search_keeps_the_price_order() {
+		$this->make_products();
+		$this->assertSame( array( 'Paring knife', 'Bread knife', 'Chef knife' ), $this->titles( '/?s=knife&post_type=product&orderby=price' ) );
+		global $wp_query;
+		$this->assertStringNotContainsString( 'post_title LIKE', $wp_query->request );
+		$this->assertStringNotContainsString( 'post_excerpt LIKE', $wp_query->request );
+		$this->assertStringNotContainsString( 'post_content LIKE', $wp_query->request );
+	}
+
+	public function test_product_search_without_a_sort_is_in_our_order() {
+		$this->make_products();
+		$titles = $this->titles( '/?s=bread+knife&post_type=product' );
+		$this->assertSame( 'Bread knife', $titles[0] );
+		global $wp_query;
+		$this->assertSame( 'post__in', $wp_query->get( 'orderby' ) );
+	}
+
+	public function test_administrator_product_search_hides_what_the_shop_hides() {
+		$this->make_products();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$titles = $this->titles( '/?s=knife&post_type=product' );
+		$this->assertNotContains( 'Hidden knife', $titles );
+		$this->assertNotContains( 'Shop knife', $titles );
+		$this->assertCount( 3, $titles );
 	}
 }
