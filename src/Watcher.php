@@ -48,7 +48,7 @@ final class Watcher {
 		add_action( 'wp_after_insert_post', array( self::class, 'post_saved' ), 10, 1 );
 		add_action( 'transition_post_status', array( self::class, 'post_transitioned' ), 10, 3 );
 		add_action( 'post_updated', array( self::class, 'post_updated' ), 10, 3 );
-		add_action( 'deleted_post', array( self::class, 'post_id_changed' ), 10, 1 );
+		add_action( 'deleted_post', array( self::class, 'post_deleted' ), 10, 2 );
 		add_action( 'set_object_terms', array( self::class, 'object_changed' ), 10, 1 );
 		add_action( 'deleted_term_relationships', array( self::class, 'object_changed' ), 10, 1 );
 		add_action( 'edited_term', array( self::class, 'term_edited' ), 10, 3 );
@@ -99,6 +99,22 @@ final class Watcher {
 			return;
 		}
 		self::post_id_changed( (int) $post_id );
+	}
+
+	/**
+	 * Hook: deleted_post. The row is already gone, so the type comes from the post core passes.
+	 *
+	 * @param int          $post_id Post ID.
+	 * @param WP_Post|null $post    The deleted post.
+	 */
+	public static function post_deleted( $post_id, $post = null ): void {
+		if ( ! $post instanceof WP_Post ) {
+			self::post_id_changed( $post_id );
+			return;
+		}
+		if ( in_array( $post->post_type, Extractor::indexed_types(), true ) ) {
+			self::remember_post( (int) $post_id );
+		}
 	}
 
 	/**
