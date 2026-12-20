@@ -29,6 +29,7 @@ final class Plugin {
 		self::$booted = true;
 
 		Jobs\BuildJob::register();
+		Jobs\IndexJob::register();
 
 		// Sites without tables pay nothing (SPEC F2): the option is autoloaded, so the autoload cache answers and no row is read.
 		if ( isset( wp_load_alloptions()['perfsearch_db_version'] ) ) {

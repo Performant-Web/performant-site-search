@@ -250,7 +250,7 @@ final class BuildJob {
 	 *
 	 * @return array{docs:int,total_len:int,terms:int}|null Null when the query failed.
 	 */
-	private static function stats(): ?array {
+	public static function stats(): ?array {
 		global $wpdb;
 		$docs     = Tables::name( 'docs' );
 		$previous = $wpdb->suppress_errors( true );
