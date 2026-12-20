@@ -15,6 +15,7 @@ use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Jobs\IndexJob;
 use Performant\SiteSearch\Jobs\Lock;
+use Performant\SiteSearch\Plugin;
 use Performant\SiteSearch\Queue;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
@@ -94,6 +95,19 @@ class WatcherTest extends WP_UnitTestCase {
 		}
 	}
 
+	/**
+	 * Core's cache can hold a deleted post to the end of the delete or not; make it not, as an object cache that evicts does.
+	 */
+	private function evict_on_delete(): void {
+		add_action(
+			'deleted_post',
+			static function ( $post_id ) {
+				clean_post_cache( $post_id );
+			},
+			1
+		);
+	}
+
 	private function queued(): array {
 		global $wpdb;
 		return array_map( 'intval', $wpdb->get_col( 'SELECT object_id FROM ' . Tables::name( 'queue' ) . ' WHERE kind = 1 ORDER BY object_id' ) );
@@ -127,6 +141,9 @@ class WatcherTest extends WP_UnitTestCase {
 		$this->shutdown();
 		$this->assertCount( 2, $this->sql );
 		$this->assertCount( 600, array_intersect( $ids, $this->queued() ) );
+		$this->assertCount( 600, $this->queued() );
+		$this->assertSame( 500, substr_count( $this->sql[0], '(1, ' ) );
+		$this->assertSame( 100, substr_count( $this->sql[1], '(1, ' ) );
 	}
 
 	public function test_trash_delete_draft_password_each_queue() {
@@ -141,10 +158,76 @@ class WatcherTest extends WP_UnitTestCase {
 		}
 	}
 
-	public function test_type_moved_from_indexed_queues_and_unindexed_does_not() {
+	public function test_type_moved_from_indexed_queues() {
 		wp_update_post( array( 'ID' => $this->ids[11], 'post_type' => 'lab_note' ) );
 		$this->shutdown();
 		$this->assertContains( $this->ids[11], $this->queued() );
+	}
+
+	public function test_termless_page_deleted_from_cold_cache_is_queued() {
+		$id = self::factory()->post->create( array( 'post_type' => 'page', 'post_status' => 'publish' ) );
+		Watcher::reset();
+		$this->evict_on_delete();
+		wp_delete_post( $id, true );
+		$this->shutdown();
+		$this->assertContains( $id, $this->queued() );
+	}
+
+	public function test_deleted_unindexed_type_is_not_queued() {
+		$id = self::factory()->post->create( array( 'post_type' => 'lab_note', 'post_status' => 'publish' ) );
+		Watcher::reset();
+		$this->evict_on_delete();
+		wp_delete_post( $id, true );
+		$this->shutdown();
+		$this->assertNotContains( $id, $this->queued() );
+	}
+
+	public function test_deleted_page_leaves_no_rows_after_index_job() {
+		global $wpdb;
+		$id = self::factory()->post->create( array( 'post_type' => 'page', 'post_status' => 'publish', 'post_title' => 'Zebrafinch baking', 'post_content' => 'Zebrafinch baking' ) );
+		( new Indexer( 0, Extractor::skip_terms() ) )->index( get_post( $id ) );
+		$terms  = Tables::name( 'terms' );
+		$ids    = $wpdb->get_col( $wpdb->prepare( 'SELECT term_id FROM ' . Tables::name( 'postings' ) . ' WHERE post_id = %d', $id ) );
+		$before = $wpdb->get_results( 'SELECT term_id, doc_count FROM ' . $terms . ' WHERE term_id IN (' . implode( ',', array_map( 'intval', $ids ) ) . ')', OBJECT_K );
+		$this->assertNotEmpty( $ids );
+		Watcher::reset();
+		$this->evict_on_delete();
+		wp_delete_post( $id, true );
+		$this->shutdown();
+		IndexJob::run( microtime( true ) + 20 );
+		$this->assertSame( '0', (string) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = %d', $id ) ) );
+		$this->assertSame( '0', (string) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Tables::name( 'postings' ) . ' WHERE post_id = %d', $id ) ) );
+		$after = $wpdb->get_results( 'SELECT term_id, doc_count FROM ' . $terms . ' WHERE term_id IN (' . implode( ',', array_map( 'intval', $ids ) ) . ')', OBJECT_K );
+		foreach ( $before as $term_id => $row ) {
+			$this->assertSame( (int) $row->doc_count - 1, (int) $after[ $term_id ]->doc_count );
+		}
+	}
+
+	public function test_db_version_unset_adds_no_hooks_and_no_statements() {
+		foreach ( array( 'wp_after_insert_post', 'transition_post_status', 'post_updated', 'deleted_post', 'set_object_terms', 'deleted_term_relationships', 'edited_term' ) as $hook ) {
+			remove_all_actions( $hook );
+		}
+		delete_option( 'perfsearch_db_version' );
+		wp_cache_delete( 'alloptions', 'options' );
+		$booted = new \ReflectionProperty( Plugin::class, 'booted' );
+		$booted->setAccessible( true );
+		$booted->setValue( null, false );
+		Plugin::boot();
+		$this->sql = array();
+		wp_update_post( array( 'ID' => $this->ids[6], 'post_title' => 'Cold' ) );
+		$this->assertFalse( has_action( 'shutdown', array( Watcher::class, 'flush' ) ) );
+		$this->assertSame( array(), $this->sql );
+	}
+
+	public function test_non_public_taxonomy_term_edit_is_not_queued() {
+		register_taxonomy( 'lab_private', 'post', array( 'public' => false ) );
+		$term = self::factory()->term->create( array( 'taxonomy' => 'lab_private' ) );
+		Watcher::reset();
+		wp_update_term( $term, 'lab_private', array( 'name' => 'Renamed' ) );
+		$this->shutdown();
+		$this->assertSame( array(), $this->queued() );
+		$this->assertFalse( has_action( 'shutdown', array( Watcher::class, 'flush' ) ) );
+		unregister_taxonomy( 'lab_private' );
 	}
 
 	public function test_non_indexed_type_save_is_not_queued() {
