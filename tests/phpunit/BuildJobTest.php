@@ -11,7 +11,9 @@ namespace Performant\SiteSearch\Tests;
 
 use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Jobs\BuildJob;
+use Performant\SiteSearch\Jobs\IndexJob;
 use Performant\SiteSearch\Jobs\Lock;
+use Performant\SiteSearch\Queue;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use WP_UnitTestCase;
@@ -33,6 +35,8 @@ class BuildJobTest extends WP_UnitTestCase {
 		delete_option( State::OPTION );
 		update_option( 'perfsearch_db_version', 1 );
 		BuildJob::register();
+		IndexJob::register();
+		wp_clear_scheduled_hook( 'perfsearch_job_index' );
 	}
 
 	public function tear_down() {
@@ -138,6 +142,7 @@ class BuildJobTest extends WP_UnitTestCase {
 		$this->assertSame( array( 200, $ids[199] ), array( $s['build_done'], $s['build_cursor'] ) );
 		$this->assertSame( 'more', $this->batch( $id ) );
 		$this->assertSame( 250, State::get()['build_done'] );
+		$this->assertSame( 'more', $this->batch( $id ) );
 		$this->assertSame( 'done', $this->batch( $id ) );
 		$this->assertSame( 'ready', State::get()['index'] );
 	}
@@ -239,6 +244,7 @@ class BuildJobTest extends WP_UnitTestCase {
 
 	public function test_empty_site_is_ready_in_one_batch() {
 		$id = BuildJob::request();
+		$this->assertSame( 'more', $this->batch( $id ) );
 		$this->assertSame( 'done', $this->batch( $id ) );
 		$s = State::get();
 		$this->assertSame( array( 'ready', 0 ), array( $s['index'], $s['docs'] ) );
@@ -258,5 +264,90 @@ class BuildJobTest extends WP_UnitTestCase {
 		);
 		BuildJob::run( microtime( true ) + 20 );
 		$this->assertFalse( $seen );
+	}
+
+	/**
+	 * Walks every post, leaving the build in its catch-up stage.
+	 *
+	 * @param string $id Build ID.
+	 */
+	private function walk_all( string $id ): void {
+		while ( null === State::get()['walk_ended_at'] ) {
+			$this->assertSame( 'more', $this->batch( $id ) );
+		}
+	}
+
+	private function queue_later( array $ids ): void {
+		global $wpdb;
+		global $wpdb;
+		Queue::add( Queue::POST, $ids );
+		$in = implode( ',', array_map( 'intval', $ids ) );
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . Tables::name( 'queue' ) . " SET queued = %s WHERE object_id IN ($in)", gmdate( 'Y-m-d H:i:s', time() + 100 ) ) );
+	}
+
+	public function test_catch_up_indexes_rows_queued_during_the_walk_and_leaves_later_ones() {
+		$ids = $this->posts( 150 );
+		$id  = BuildJob::request();
+		$this->assertSame( 'more', $this->batch( $id ) );
+		Queue::add( Queue::POST, array_slice( $ids, 0, 40 ) );
+		$this->walk_all( $id );
+		$later = array_slice( $ids, 40, 10 );
+		$this->queue_later( $later );
+		$this->assertSame( 'building', State::get()['index'] );
+		$this->assertSame( State::get()['build_total'], State::get()['build_done'] );
+		$this->run_job();
+		$this->assertSame( 'ready', State::get()['index'] );
+		$this->assertCount( 150, $this->docs() );
+		$this->assertSame( 10, Queue::stats()['count'] );
+		$this->assertNotFalse( wp_next_scheduled( 'perfsearch_job_index' ) );
+	}
+
+	public function test_catch_up_still_building_keeps_progress() {
+		$ids = $this->posts( 3 );
+		$id  = BuildJob::request();
+		$this->assertSame( 'more', $this->batch( $id ) );
+		Queue::add( Queue::POST, $ids );
+		$this->assertSame( 'more', $this->batch( $id ) );
+		$s = State::get();
+		$this->assertSame( 'building', $s['index'] );
+		$this->assertSame( array( 3, 3 ), array( $s['build_done'], $s['build_total'] ) );
+		$this->assertSame( 'more', $this->batch( $id ) );
+		$this->assertSame( 'done', $this->batch( $id ) );
+	}
+
+	public function test_no_rows_after_the_walk_schedules_no_index_job() {
+		$this->posts( 2 );
+		BuildJob::request();
+		$this->run_job();
+		$this->assertSame( 'ready', State::get()['index'] );
+		$this->assertFalse( wp_next_scheduled( 'perfsearch_job_index' ) );
+	}
+
+	public function test_queue_over_cap_starts_a_new_build_that_empties_it() {
+		$this->posts( 3 );
+		$id = BuildJob::request();
+		$this->assertSame( 'more', $this->batch( $id ) );
+		Queue::add( Queue::POST, range( 1000000, 1020000 ) );
+		$this->assertSame( 20001, Queue::stats()['count'] );
+		$this->assertSame( 'ended', $this->batch( $id ) );
+		$new = State::get()['build_id'];
+		$this->assertNotSame( $id, $new );
+		$this->assertSame( 'more', $this->batch( $new ) );
+		$this->assertSame( 0, Queue::stats()['count'] );
+	}
+
+	public function test_three_failed_catch_up_batches_stop_the_build() {
+		$ids = $this->posts( 2 );
+		$id  = BuildJob::request();
+		$this->assertSame( 'more', $this->batch( $id ) );
+		Queue::add( Queue::POST, $ids );
+		$this->walk_all( $id );
+		$this->break_inserts( false );
+		for ( $i = 0; $i < 3; $i++ ) {
+			$this->assertSame( 'failed', $this->batch( $id ) );
+		}
+		$s = State::get();
+		$this->assertSame( array( 'stopped', 'build_failed' ), array( $s['index'], $s['stopped_by'] ) );
+		$this->assertSame( 2, Queue::stats()['count'] );
 	}
 }

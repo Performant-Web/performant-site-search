@@ -14,6 +14,7 @@ use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Core\Jobs;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
+use Performant\SiteSearch\Queue;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use Performant\SiteSearch\Tokenizer;
@@ -80,6 +81,7 @@ final class BuildJob {
 		} finally {
 			Lock::free( $token );
 		}
+		IndexJob::wake();
 		if ( 'failed' === $result && 'building' === State::get()['index'] ) {
 			Jobs::start_in( 'build', self::RETRY_AFTER );
 		}
@@ -103,15 +105,27 @@ final class BuildJob {
 			return 'ended';
 		}
 		$error = null;
-		$walk  = array(
+		$setup = null === $state['build_cursor'] && null === $state['walk_ended_at'];
+		if ( ! $setup ) {
+			$over = Queue::over_cap();
+			if ( true === $over ) {
+				self::request();
+				return 'ended';
+			}
+			$error = is_wp_error( $over ) ? $over : null;
+		}
+		$walk = array(
 			'examined'   => 0,
 			'lowest'     => null,
 			'ended'      => false,
 			'terms_full' => (bool) $state['terms_full'],
 		);
-		if ( null === $state['build_cursor'] && null === $state['walk_ended_at'] ) {
+		if ( $setup ) {
 			$error = self::setup( $build_id );
 			$state = State::get();
+		}
+		if ( null === $error && null !== $state['walk_ended_at'] ) {
+			return self::catch_up( $state, $build_id, $deadline );
 		}
 		if ( null === $error ) {
 			$error = self::walk( $state, $walk, $deadline );
@@ -296,7 +310,50 @@ final class BuildJob {
 		if ( ! is_array( $saved ) ) {
 			return 'ended';
 		}
-		return $walk['ended'] ? self::finish( $build_id, $saved ) : 'more';
+		return 'more';
+	}
+
+	/**
+	 * One catch-up batch: works the queue rows queued up to the end of the walk (SPEC F1 "The catch-up").
+	 * Finishes the build when none is left. Progress counters do not move.
+	 *
+	 * @param array<string, mixed> $state    The state.
+	 * @param string               $build_id Build ID.
+	 * @param float                $deadline Unix time.
+	 * @return string "more", "done", "failed" or "ended".
+	 */
+	private static function catch_up( array $state, string $build_id, float $deadline ): string {
+		$rows = Queue::oldest( self::BATCH, (int) $state['walk_ended_at'] );
+		if ( ! is_wp_error( $rows ) && ! $rows ) {
+			return self::finish( $build_id, $state );
+		}
+		$terms_full = (bool) $state['terms_full'];
+		$error      = is_wp_error( $rows ) ? $rows : null;
+		if ( ! is_wp_error( $rows ) ) {
+			$indexer = new Indexer( (int) $state['terms'], (array) $state['skip_terms'] );
+			$error   = IndexJob::work( $rows, $indexer, $deadline, $terms_full );
+		}
+		$stats = self::stats();
+		if ( null === $error && null === $stats ) {
+			$error = new WP_Error( 'perfsearch_db', 'The index could not be counted.' );
+		}
+		if ( null !== $error ) {
+			return self::fail( $state, $build_id, $error, (array) $stats );
+		}
+		$saved = self::put(
+			$build_id,
+			array_merge(
+				$stats,
+				array(
+					'failed_batches' => 0,
+					'terms_full'     => $terms_full,
+				)
+			)
+		);
+		if ( is_wp_error( $saved ) ) {
+			return self::fail( $state, $build_id, $saved, array() );
+		}
+		return is_array( $saved ) ? 'more' : 'ended';
 	}
 
 	/**
