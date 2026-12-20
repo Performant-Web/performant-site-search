@@ -1,0 +1,282 @@
+<?php
+/**
+ * WP-CLI commands (SPEC §8 F7).
+ *
+ * @package Performant\SiteSearch
+ */
+
+namespace Performant\SiteSearch;
+
+// Our own tables, read with fixed statements; names come from Tables::name().
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+
+use Performant\SiteSearch\Core\Jobs;
+use Performant\SiteSearch\Jobs\BuildJob;
+use Performant\SiteSearch\Jobs\Lock;
+use WP_Error;
+
+/**
+ * Search index status and builds from the shell.
+ *
+ * Each command is a thin wrapper over a public method that takes an output callable and returns the exit code
+ * (0 finished, 1 stopped on an error, 2 a value we refuse), so PHPUnit can run the logic without WP-CLI.
+ */
+final class Cli {
+
+	/** Seconds to wait for the job lock before handing the build to the background. */
+	const LOCK_WAIT = 60;
+
+	/**
+	 * Shows the index state, counters and size.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--format=<format>]
+	 * : table (default) or json.
+	 *
+	 * @param array<int, string>   $args  Positional arguments.
+	 * @param array<string, mixed> $assoc Named arguments.
+	 */
+	public function status( $args = array(), $assoc = array() ): void {
+		unset( $args );
+		$lines   = array();
+		$collect = static function ( string $line ) use ( &$lines ): void {
+			$lines[] = $line;
+		};
+		$code    = $this->run_status( (string) ( $assoc['format'] ?? 'table' ), $collect );
+		$this->report( $code, $lines, 0 === $code ? 'lines' : 'message' );
+	}
+
+	/**
+	 * Builds the index now, in this process.
+	 *
+	 * @param array<int, string>   $args  Positional arguments.
+	 * @param array<string, mixed> $assoc Named arguments.
+	 */
+	public function build( $args = array(), $assoc = array() ): void {
+		unset( $args, $assoc );
+		$lines    = array();
+		$bar      = null;
+		$last     = 0;
+		$progress = static function ( int $done, int $total ) use ( &$bar, &$last ): void {
+			$bar ??= \WP_CLI\Utils\make_progress_bar( 'Indexing posts', max( 1, $total ) );
+			for ( ; $last < $done; $last++ ) {
+				$bar->tick();
+			}
+		};
+		$code     = $this->run_build(
+			static function ( string $line ) use ( &$lines ): void {
+				$lines[] = $line;
+			},
+			$progress
+		);
+		if ( null !== $bar ) {
+			$bar->finish();
+		}
+		$this->report( $code, $lines, 'message' );
+	}
+
+	/**
+	 * The status logic.
+	 *
+	 * @param string   $format table or json.
+	 * @param callable $out    Receives each output line.
+	 * @return int Exit code.
+	 */
+	public function run_status( string $format, callable $out ): int {
+		if ( ! in_array( $format, array( 'table', 'json' ), true ) ) {
+			$out( "Unknown format: $format. Use table or json." );
+			return 2;
+		}
+		$fields = $this->status_fields();
+		if ( is_wp_error( $fields ) ) {
+			$out( $fields->get_error_message() );
+			return 1;
+		}
+		if ( 'json' === $format ) {
+			$out( (string) wp_json_encode( $fields ) );
+			return 0;
+		}
+		$out( 'field' . "\t" . 'value' );
+		foreach ( $fields as $name => $value ) {
+			$out( $name . "\t" . ( null === $value ? '' : (string) $value ) );
+		}
+		return 0;
+	}
+
+	/**
+	 * The build logic (SPEC F7 "build").
+	 *
+	 * @param callable      $out       Receives each output line.
+	 * @param callable|null $progress  Called after each batch with the posts done and the total.
+	 * @param int           $lock_wait Seconds to wait for the job lock.
+	 * @return int Exit code.
+	 */
+	public function run_build( callable $out, ?callable $progress = null, int $lock_wait = self::LOCK_WAIT ): int {
+		$state = State::get();
+		if ( 'building' === $state['index'] && ! BuildJob::is_stalled( $state, Lock::current() ) ) {
+			$out( 'A build is already running' );
+			return 1;
+		}
+		$build_id = State::request_build();
+		if ( is_wp_error( $build_id ) ) {
+			$out( $build_id->get_error_message() );
+			return 1;
+		}
+		$token = $this->take_lock( $lock_wait );
+		if ( null === $token ) {
+			Jobs::start( 'build' );
+			$out( $this->background_message() );
+			return 1;
+		}
+		register_shutdown_function( array( Lock::class, 'free' ), $token );
+		try {
+			return $this->batches( $token, $build_id, $out, $progress );
+		} finally {
+			Lock::free( $token );
+		}
+	}
+
+	/**
+	 * Runs batches back to back until the build ends.
+	 *
+	 * @param string        $token    Lock token.
+	 * @param string        $build_id Build ID.
+	 * @param callable      $out      Output.
+	 * @param callable|null $progress Progress callable.
+	 */
+	private function batches( string $token, string $build_id, callable $out, ?callable $progress ): int {
+		while ( true ) {
+			$result = BuildJob::batch( $token, $build_id, microtime( true ) + 20 );
+			$state  = State::get();
+			if ( $progress && 'ended' !== $result ) {
+				$progress( (int) $state['build_done'], (int) $state['build_total'] );
+			}
+			if ( 'done' === $result ) {
+				$out( 'Search is on. ' . (int) $state['docs'] . ' posts indexed.' );
+				return 0;
+			}
+			if ( 'ended' === $result ) {
+				return $this->ended( $state, $build_id, $out );
+			}
+			if ( 'failed' === $result && 'building' !== $state['index'] ) {
+				$out( $this->stopped_message( $state ) );
+				return 1;
+			}
+		}
+	}
+
+	/**
+	 * Why a build ended without finishing.
+	 *
+	 * @param array<string, mixed> $state    The state, re-read.
+	 * @param string               $build_id Our build.
+	 * @param callable             $out      Output.
+	 */
+	private function ended( array $state, string $build_id, callable $out ): int {
+		if ( 'building' === $state['index'] && $state['build_id'] === $build_id ) {
+			Jobs::start( 'build' );
+			$out( $this->background_message() );
+			return 1;
+		}
+		$out( 'building' === $state['index'] ? 'A newer build replaced this one' : 'The build was cancelled' );
+		return 1;
+	}
+
+	/**
+	 * Tries the job lock every 2 seconds for up to $wait seconds.
+	 *
+	 * @param int $wait Seconds.
+	 */
+	private function take_lock( int $wait ): ?string {
+		$until = time() + $wait;
+		while ( true ) {
+			$token = Lock::take( 'cli-build' );
+			if ( null !== $token || time() >= $until ) {
+				return $token;
+			}
+			sleep( 2 );
+		}
+	}
+
+	/**
+	 * The message for a build handed to the background.
+	 */
+	private function background_message(): string {
+		return 'Another job of ours is still running; the build will continue in the background';
+	}
+
+	/**
+	 * The F6 red line for a stopped build.
+	 *
+	 * @param array<string, mixed> $state The state.
+	 */
+	private function stopped_message( array $state ): string {
+		if ( 'table_missing' === $state['stopped_by'] ) {
+			return "One of the plugin's tables was missing, so WordPress's own search is in use. Build the index again to restore it.";
+		}
+		$text = is_array( $state['last_error'] ) ? (string) $state['last_error']['text'] : '';
+		return "The index could not be built: $text.";
+	}
+
+	/**
+	 * The nine status fields, in order.
+	 *
+	 * @return array<string, mixed>|WP_Error
+	 */
+	private function status_fields() {
+		global $wpdb;
+		$state    = State::get();
+		$previous = $wpdb->suppress_errors( true );
+		$queue    = $wpdb->get_row( 'SELECT COUNT(*) AS n, MIN(queued) AS oldest FROM ' . Tables::name( 'queue' ), ARRAY_A );
+		$error    = $wpdb->last_error;
+		$wpdb->suppress_errors( $previous );
+		if ( '' !== $error || ! is_array( $queue ) ) {
+			return new WP_Error( 'perfsearch_db', State::redact( '' !== $error ? $error : 'The queue could not be read.' ) );
+		}
+		$settings = get_option( 'perfsearch_settings', array() );
+		$bytes    = array_sum( array_column( Tables::sizes(), 'bytes' ) );
+		return array(
+			'state'         => $state['index'],
+			'posts'         => (int) $state['docs'],
+			'words'         => (int) $state['terms'],
+			'queue'         => (int) $queue['n'],
+			'oldest_queued' => null === $queue['oldest'] ? null : $this->iso( (int) strtotime( $queue['oldest'] . ' UTC' ) ),
+			'built_at'      => $state['built_at'] ? $this->iso( (int) $state['built_at'] ) : null,
+			'last_error'    => is_array( $state['last_error'] ) ? State::redact( (string) $state['last_error']['text'] ) : null,
+			'counts'        => is_array( $settings ) && ! empty( $settings['log'] ) ? 'on' : 'off',
+			'size_mb'       => round( $bytes / 1048576, 2 ),
+		);
+	}
+
+	/**
+	 * A UTC ISO 8601 time.
+	 *
+	 * @param int $time Unix time.
+	 */
+	private function iso( int $time ): string {
+		return gmdate( 'Y-m-d\TH:i:s\Z', $time );
+	}
+
+	/**
+	 * Prints the output and maps the exit code: 0 success, 1 error, 2 error and halt(2).
+	 *
+	 * @param int           $code  Exit code.
+	 * @param array<string> $lines Output lines.
+	 * @param string        $mode  "lines": print all; "message": the last line is the result.
+	 */
+	private function report( int $code, array $lines, string $mode ): void {
+		$last = 'message' === $mode ? (string) array_pop( $lines ) : '';
+		foreach ( $lines as $line ) {
+			\WP_CLI::line( $line );
+		}
+		if ( 1 === $code ) {
+			\WP_CLI::error( $last );
+		} elseif ( 2 === $code ) {
+			\WP_CLI::error( $last, false );
+			\WP_CLI::halt( 2 );
+		} elseif ( '' !== $last ) {
+			\WP_CLI::success( $last );
+		}
+	}
+}

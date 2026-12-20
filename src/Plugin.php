@@ -30,6 +30,10 @@ final class Plugin {
 
 		Jobs\BuildJob::register();
 
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			\WP_CLI::add_command( 'performant-search', Cli::class );
+		}
+
 		/**
 		 * Fires once the plugin has booted.
 		 */

@@ -5,6 +5,7 @@
  * @package Performant\SiteSearch
  */
 
+namespace {
 define( 'WP_UNINSTALL_PLUGIN', 'performant-site-search/performant-site-search.php' );
 
 // Action Scheduler's functions, present only when WooCommerce (or the plugin) is loaded.
@@ -17,4 +18,38 @@ if ( ! function_exists( 'as_schedule_single_action' ) ) {
 	function as_next_scheduled_action( string $hook, $args = null, string $group = '' ) {} // phpcs:ignore
 	/** @return void */
 	function as_unschedule_all_actions( string $hook = '', array $args = array(), string $group = '' ) {} // phpcs:ignore
+}
+
+// WP-CLI, present only inside wp.
+if ( ! class_exists( 'WP_CLI' ) ) {
+	class WP_CLI { // phpcs:ignore
+		/** @param string $name @param mixed $callable */
+		public static function add_command( $name, $callable, $args = array() ) {} // phpcs:ignore
+		/** @param string $line */
+		public static function line( $line = '' ) {} // phpcs:ignore
+		/** @param string $message */
+		public static function success( $message ) {} // phpcs:ignore
+		/** @param string $message @param bool $exit */
+		public static function error( $message, $exit = true ) {} // phpcs:ignore
+		/** @param int $code */
+		public static function halt( $code ) {} // phpcs:ignore
+	}
+}
+}
+
+namespace WP_CLI\Utils {
+
+if ( ! function_exists( 'WP_CLI\Utils\make_progress_bar' ) ) {
+	/** @return \cli\progress\Bar */
+	function make_progress_bar( string $message, int $count ) {} // phpcs:ignore
+}
+}
+
+namespace cli\progress {
+	class Bar { // phpcs:ignore
+		/** @return void */
+		public function tick( int $increment = 1 ) {} // phpcs:ignore
+		/** @return void */
+		public function finish() {} // phpcs:ignore
+	}
 }
