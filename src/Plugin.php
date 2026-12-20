@@ -30,6 +30,11 @@ final class Plugin {
 
 		Jobs\BuildJob::register();
 
+		// Sites without tables pay nothing (SPEC F2): the option is autoloaded, so the autoload cache answers and no row is read.
+		if ( isset( wp_load_alloptions()['perfsearch_db_version'] ) ) {
+			add_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
+		}
+
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			\WP_CLI::add_command( 'performant-search', Cli::class );
 		}
