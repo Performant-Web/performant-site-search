@@ -10,16 +10,21 @@ namespace Performant\SiteSearch;
 use WP_Error;
 
 /**
- * Used by QueryHook, "Test a search" and the CLI. No typo matches yet (milestone 4).
- * At most three statements, all on our own tables, none on the posts table.
+ * Used by QueryHook, "Test a search" and the CLI. At most four statements, all on our own tables, none on the posts table.
  */
 final class Searcher {
 
 	/** Most different query words used. */
 	const MAX_WORDS = 8;
 
-	/** Weight of a partial-word match; a whole word weighs 1. */
-	const PARTIAL_WEIGHT = 0.6;
+	/** Weight of each kind of match (SPEC F4 step 3). */
+	const WEIGHTS = array(
+		'whole'   => 1.0,
+		'partial' => 0.6,
+		'swapped' => 0.4,
+		'typo1'   => 0.4,
+		'typo2'   => 0.2,
+	);
 
 	/**
 	 * Searches the index.
@@ -38,7 +43,7 @@ final class Searcher {
 			return $result;
 		}
 
-		$exact = Dictionary::exact( $words );
+		$exact = Dictionary::exact( self::with_swaps( $words ) );
 		if ( is_wp_error( $exact ) ) {
 			return self::failed( $exact );
 		}
@@ -49,9 +54,14 @@ final class Searcher {
 			return self::failed( $partial );
 		}
 
+		$typos = Dictionary::typos( $kept );
+		if ( is_wp_error( $typos ) ) {
+			return self::failed( $typos );
+		}
+
 		$result['words']   = $kept;
 		$result['dropped'] = array_values( array_diff( $words, $kept ) );
-		$by_term           = self::collect( $kept, $exact, $partial );
+		$by_term           = self::collect( $kept, $exact, $partial, $typos );
 		$result['matches'] = self::describe( $by_term );
 		if ( ! array_filter( $by_term ) ) {
 			return $result;
@@ -84,6 +94,22 @@ final class Searcher {
 	}
 
 	/**
+	 * The query words and the swapped-letter variants of those that may be typo-matched.
+	 *
+	 * @param string[] $words Query words.
+	 * @return string[]
+	 */
+	private static function with_swaps( array $words ): array {
+		$all = $words;
+		foreach ( $words as $word ) {
+			if ( mb_strlen( $word, 'UTF-8' ) >= Dictionary::TYPO_MIN_CHARS && ! preg_match( '/\p{N}/u', $word ) ) {
+				$all = array_merge( $all, Typos::swaps( $word ) );
+			}
+		}
+		return array_values( array_unique( $all ) );
+	}
+
+	/**
 	 * Common words (in more than half the posts) are left out, unless every word is common.
 	 *
 	 * @param string[]                          $words Query words.
@@ -102,23 +128,35 @@ final class Searcher {
 	}
 
 	/**
-	 * Per kept word: term_id => weight, whole, doc_count, term. The highest weight wins per term.
+	 * Per kept word: term_id => weight, kind, doc_count, term. The highest weight wins per term;
+	 * at equal weight the earlier kind (whole, partial, swapped, typo) stays.
 	 * A word that matched nothing still has an entry, empty, so Ranker counts it as a query word.
 	 *
 	 * @param string[]                                         $kept    Words used.
-	 * @param array<string, array<string, int>>                $exact   Whole matches.
+	 * @param array<string, array<string, int>>                $exact   Whole and swapped-letter matches by dictionary word.
 	 * @param array<string, array<string, array<string, int>>> $partial Partial matches by query word.
+	 * @param array<string, array<string, array<string, int>>> $typos   Typo matches by query word.
 	 * @return array<string, array<int, array<string, mixed>>> Keyed by query word, in the kept words' order.
 	 */
-	private static function collect( array $kept, array $exact, array $partial ): array {
+	private static function collect( array $kept, array $exact, array $partial, array $typos ): array {
 		$out = array();
 		foreach ( $kept as $word ) {
 			$terms = array();
-			foreach ( $partial[ $word ] ?? array() as $term => $row ) {
-				$terms[ $row['term_id'] ] = self::entry( $term, $row['doc_count'], false );
-			}
 			if ( isset( $exact[ $word ] ) ) {
-				$terms[ $exact[ $word ]['term_id'] ] = self::entry( $word, $exact[ $word ]['doc_count'], true );
+				self::add( $terms, $word, $exact[ $word ], 'whole' );
+			}
+			foreach ( $partial[ $word ] ?? array() as $term => $row ) {
+				self::add( $terms, $term, $row, 'partial' );
+			}
+			if ( mb_strlen( $word, 'UTF-8' ) >= Dictionary::TYPO_MIN_CHARS && ! preg_match( '/\p{N}/u', $word ) ) {
+				foreach ( Typos::swaps( $word ) as $variant ) {
+					if ( isset( $exact[ $variant ] ) ) {
+						self::add( $terms, $variant, $exact[ $variant ], 'swapped' );
+					}
+				}
+			}
+			foreach ( $typos[ $word ] ?? array() as $term => $row ) {
+				self::add( $terms, $term, $row, 1 === $row['typos'] ? 'typo1' : 'typo2' );
 			}
 			$out[ $word ] = $terms;
 		}
@@ -126,18 +164,24 @@ final class Searcher {
 	}
 
 	/**
-	 * One match entry.
+	 * Adds one match unless the term already matched with the same or a higher weight.
 	 *
-	 * @param string $term      The dictionary word.
-	 * @param int    $doc_count Posts holding it.
-	 * @param bool   $whole     Whole word or partial.
-	 * @return array<string, mixed>
+	 * @param array<int, array<string, mixed>> $terms Entries so far, by term_id.
+	 * @param string                           $term  The dictionary word.
+	 * @param array<string, int>               $row   term_id and doc_count.
+	 * @param string                           $kind  whole, partial, swapped, typo1 or typo2.
 	 */
-	private static function entry( string $term, int $doc_count, bool $whole ): array {
-		return array(
-			'weight'    => $whole ? 1.0 : self::PARTIAL_WEIGHT,
-			'whole'     => $whole,
-			'doc_count' => $doc_count,
+	private static function add( array &$terms, string $term, array $row, string $kind ): void {
+		$weight = self::WEIGHTS[ $kind ];
+		$id     = $row['term_id'];
+		if ( isset( $terms[ $id ] ) && $terms[ $id ]['weight'] >= $weight ) {
+			return;
+		}
+		$terms[ $id ] = array(
+			'weight'    => $weight,
+			'whole'     => 'whole' === $kind,
+			'kind'      => $kind,
+			'doc_count' => $row['doc_count'],
 			'term'      => $term,
 		);
 	}
@@ -155,8 +199,9 @@ final class Searcher {
 			foreach ( $terms as $entry ) {
 				$out[ $word ][] = array(
 					'term'      => $entry['term'],
-					'kind'      => $entry['whole'] ? 'whole' : 'partial',
+					'kind'      => $entry['kind'],
 					'doc_count' => $entry['doc_count'],
+					'weight'    => $entry['weight'],
 				);
 			}
 		}
