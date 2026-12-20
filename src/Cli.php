@@ -26,6 +26,12 @@ final class Cli {
 	/** Seconds to wait for the job lock before handing the build to the background. */
 	const LOCK_WAIT = 60;
 
+	/** Formats `search` prints. */
+	const SEARCH_FORMATS = array( 'table', 'json', 'csv', 'ids' );
+
+	/** Columns of a search row, in order (SPEC F7). */
+	const SEARCH_FIELDS = array( 'rank', 'id', 'type', 'score', 'matched', 'whole', 'title' );
+
 	/**
 	 * Shows the index state, counters and size.
 	 *
@@ -74,6 +80,123 @@ final class Cli {
 			$bar->finish();
 		}
 		$this->report( $code, $lines, 'message' );
+	}
+
+	/**
+	 * Finds the posts the site's search finds, for the text given.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <text>
+	 * : What to search for.
+	 *
+	 * [--limit=<limit>]
+	 * : Most results to show, 1 to 500. Default 20.
+	 *
+	 * [--format=<format>]
+	 * : table (default), json, csv or ids.
+	 *
+	 * @param array<int, string>   $args  Positional arguments: the text.
+	 * @param array<string, mixed> $assoc Named arguments.
+	 */
+	public function search( $args = array(), $assoc = array() ): void {
+		$lines = array();
+		$code  = $this->run_search(
+			implode( ' ', array_map( 'strval', $args ) ),
+			(string) ( $assoc['limit'] ?? '20' ),
+			(string) ( $assoc['format'] ?? 'table' ),
+			static function ( string $line ) use ( &$lines ): void {
+				$lines[] = $line;
+			},
+			array( self::class, 'show_rows' )
+		);
+		$this->report( $code, $lines, 0 === $code ? 'lines' : 'message' );
+	}
+
+	/**
+	 * Prints search rows in the format asked for.
+	 *
+	 * @param array<int, array<string, mixed>> $rows   Rows as run_search() made them.
+	 * @param string                           $format One of SEARCH_FORMATS.
+	 */
+	public static function show_rows( array $rows, string $format ): void {
+		if ( 'ids' === $format ) {
+			if ( $rows ) {
+				\WP_CLI::line( implode( ' ', array_column( $rows, 'id' ) ) );
+			}
+			return;
+		}
+		\WP_CLI\Utils\format_items( $format, $rows, self::SEARCH_FIELDS );
+	}
+
+	/**
+	 * The search logic (SPEC F7 "search"): exit 2 for a value we refuse, 1 for a search that stopped.
+	 *
+	 * @param string   $text   What to search for.
+	 * @param string   $limit  Most results, 1 to 500.
+	 * @param string   $format One of SEARCH_FORMATS.
+	 * @param callable $out    Receives a message line.
+	 * @param callable $show   Receives the rows and the format, when the search ran.
+	 * @return int Exit code.
+	 */
+	public function run_search( string $text, string $limit, string $format, callable $out, callable $show ): int {
+		$count = filter_var(
+			$limit,
+			FILTER_VALIDATE_INT,
+			array(
+				'options' => array(
+					'min_range' => 1,
+					'max_range' => 500,
+				),
+			)
+		);
+		if ( false === $count ) {
+			$out( '--limit must be a number from 1 to 500.' );
+			return 2;
+		}
+		if ( ! in_array( $format, self::SEARCH_FORMATS, true ) ) {
+			$out( "Unknown format: $format. Use table, json, csv or ids." );
+			return 2;
+		}
+		if ( ! Tokenizer::words( $text ) ) {
+			$out( 'Type at least one word of two letters or more.' );
+			return 2;
+		}
+		$state = State::get();
+		if ( 'ready' !== $state['index'] ) {
+			$out( "The index isn't ready" );
+			return 1;
+		}
+		$result = Searcher::search( $text, Searcher::covered_types( $state ), $state );
+		if ( is_wp_error( $result ) ) {
+			$out( 'The search failed: ' . State::redact( $result->get_error_message() ) . '.' );
+			return 1;
+		}
+		$show( $this->search_rows( array_slice( $result['rows'], 0, $count ) ), $format );
+		return 0;
+	}
+
+	/**
+	 * Rows as the output shows them: rank from 1, score with 3 decimals, and a title with no tags or control characters.
+	 *
+	 * @param array<int, array<string, mixed>> $rows Searcher rows.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function search_rows( array $rows ): array {
+		$out = array();
+		foreach ( array_values( $rows ) as $position => $row ) {
+			$id    = (int) $row['id'];
+			$out[] = array(
+				'rank'    => $position + 1,
+				'id'      => $id,
+				'type'    => (string) get_post_type( $id ),
+				'score'   => number_format( (float) $row['score'], 3, '.', '' ),
+				'matched' => (int) $row['matched'],
+				'whole'   => (int) $row['whole'],
+				'title'   => (string) preg_replace( '/\p{Cc}/u', '', wp_strip_all_tags( (string) get_post_field( 'post_title', $id ) ) ),
+			);
+		}
+		return $out;
 	}
 
 	/**

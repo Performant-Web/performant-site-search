@@ -29,6 +29,20 @@ class CliTest extends WP_UnitTestCase {
 	 */
 	private array $lines = array();
 
+	/**
+	 * Rows the search printed, and the format it asked for.
+	 *
+	 * @var array<int, array<string, mixed>>
+	 */
+	private array $rows = array();
+
+	/**
+	 * The format the search printed its rows in, or null when it printed none.
+	 *
+	 * @var string|null
+	 */
+	private ?string $shown = null;
+
 	public function set_up() {
 		parent::set_up();
 		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
@@ -187,5 +201,99 @@ class CliTest extends WP_UnitTestCase {
 		$GLOBALS['wpdb']->query( 'DROP TABLE ' . Tables::name( 'queue' ) );
 		$this->assertSame( 1, ( new Cli() )->run_status( 'json', $this->out() ) );
 		$this->assertNotSame( '', $this->last() );
+	}
+
+	private function build(): void {
+		( new Cli() )->run_build( function () {} );
+	}
+
+	private function search( string $text, string $limit = '20', string $format = 'json' ): int {
+		$this->rows  = array();
+		$this->shown = null;
+		return ( new Cli() )->run_search(
+			$text,
+			$limit,
+			$format,
+			$this->out(),
+			function ( array $rows, string $shown_format ): void {
+				$this->rows  = $rows;
+				$this->shown = $shown_format;
+			}
+		);
+	}
+
+	public function test_search_ids_are_the_matching_posts() {
+		$a = self::factory()->post->create( array( 'post_title' => 'Sourdough bread' ) );
+		$b = self::factory()->post->create( array( 'post_title' => 'Sourdough starter' ) );
+		$this->build();
+		$this->assertSame( 0, $this->search( 'sourdough', '20', 'ids' ) );
+		$this->assertSame( 'ids', $this->shown );
+		$ids = array_column( $this->rows, 'id' );
+		sort( $ids );
+		$this->assertSame( array( min( $a, $b ), max( $a, $b ) ), $ids );
+		$this->assertSame( array( 1, 2 ), array_column( $this->rows, 'rank' ) );
+	}
+
+	public function test_json_rows_have_seven_columns_three_decimal_scores_and_the_limit() {
+		$this->posts( 2 );
+		$this->build();
+		$this->assertSame( 0, $this->search( 'sourdough', '1', 'json' ) );
+		$this->assertCount( 1, $this->rows );
+		$this->assertSame( array( 'rank', 'id', 'type', 'score', 'matched', 'whole', 'title' ), array_keys( $this->rows[0] ) );
+		$this->assertSame( 1, $this->rows[0]['rank'] );
+		$this->assertSame( 'post', $this->rows[0]['type'] );
+		$this->assertMatchesRegularExpression( '/^\d+\.\d{3}$/', $this->rows[0]['score'] );
+	}
+
+	public function test_nothing_found_is_an_empty_list() {
+		$this->posts( 2 );
+		$this->build();
+		$this->assertSame( 0, $this->search( 'zzzz' ) );
+		$this->assertSame( array(), $this->rows );
+	}
+
+	public function test_refuses_values_we_check() {
+		$this->posts( 2 );
+		$this->build();
+		$this->assertSame( 2, $this->search( 'sourdough', '0' ) );
+		$this->assertSame( '--limit must be a number from 1 to 500.', $this->last() );
+		$this->assertSame( 2, $this->search( 'sourdough', '501' ) );
+		$this->assertSame( 2, $this->search( 'sourdough', 'many' ) );
+		$this->assertSame( 2, $this->search( 'sourdough', '20', 'xml' ) );
+		$this->assertSame( 'Unknown format: xml. Use table, json, csv or ids.', $this->last() );
+		$this->assertSame( 2, $this->search( '!!!' ) );
+		$this->assertSame( 'Type at least one word of two letters or more.', $this->last() );
+		$this->assertNull( $this->shown );
+	}
+
+	public function test_not_ready_index_stops_the_search() {
+		$this->posts( 2 );
+		State::request_build();
+		$this->assertSame( 1, $this->search( 'sourdough' ) );
+		$this->assertSame( "The index isn't ready", $this->last() );
+	}
+
+	public function test_failing_ranking_reports_the_error_and_counts_no_failure() {
+		$this->posts( 2 );
+		$this->build();
+		add_filter(
+			'query',
+			function ( $sql ) {
+				$is_read = str_starts_with( ltrim( $sql ), 'SELECT' ) && str_contains( $sql, Tables::name( 'terms' ) );
+				return $is_read ? 'SELECT * FROM nonexistent_table_x' : $sql;
+			}
+		);
+		$this->assertSame( 1, $this->search( 'sourdough' ) );
+		$this->assertStringStartsWith( 'The search failed: ', $this->last() );
+		$this->assertSame( 0, State::get()['search_failures'] );
+	}
+
+	public function test_titles_have_no_tags_or_control_characters() {
+		$id = self::factory()->post->create( array( 'post_title' => 'Sourdough bread' ) );
+		$GLOBALS['wpdb']->update( $GLOBALS['wpdb']->posts, array( 'post_title' => "<b>Sourdough</b> bread\x1b[31m" ), array( 'ID' => $id ) );
+		clean_post_cache( $id );
+		$this->build();
+		$this->assertSame( 0, $this->search( 'sourdough' ) );
+		$this->assertSame( 'Sourdough bread[31m', $this->rows[0]['title'] );
 	}
 }
