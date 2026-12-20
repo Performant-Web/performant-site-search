@@ -36,4 +36,15 @@ class PluginLoadsTest extends WP_UnitTestCase {
 		Plugin::boot();
 		$this->assertSame( 1, did_action( 'perfsearch_loaded' ) );
 	}
+
+	public function test_declares_woocommerce_compatibility() {
+		if ( ! class_exists( '\\Automattic\\WooCommerce\\Utilities\\FeaturesUtil' ) ) {
+			$this->markTestSkipped( 'WooCommerce is not active.' );
+		}
+		do_action( 'before_woocommerce_init' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- WooCommerce's own hook.
+		foreach ( array( 'custom_order_tables', 'cart_checkout_blocks' ) as $feature ) {
+			$compatible = \Automattic\WooCommerce\Utilities\FeaturesUtil::get_compatible_plugins_for_feature( $feature )['compatible'];
+			$this->assertContains( plugin_basename( PERFSEARCH_FILE ), $compatible, $feature );
+		}
+	}
 }

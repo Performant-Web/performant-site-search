@@ -37,6 +37,8 @@ final class Plugin {
 			Watcher::register();
 		}
 
+		add_action( 'before_woocommerce_init', array( self::class, 'declare_woocommerce' ) );
+
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {
 			\WP_CLI::add_command( 'performant-search', Cli::class );
 		}
@@ -45,5 +47,17 @@ final class Plugin {
 		 * Fires once the plugin has booted.
 		 */
 		do_action( 'perfsearch_loaded' );
+	}
+
+	/**
+	 * Tells WooCommerce the plugin works with high-performance order storage and the cart and checkout blocks (CORE C1).
+	 */
+	public static function declare_woocommerce(): void {
+		if ( ! class_exists( '\\Automattic\\WooCommerce\\Utilities\\FeaturesUtil' ) ) {
+			return;
+		}
+		foreach ( array( 'custom_order_tables', 'cart_checkout_blocks' ) as $feature ) {
+			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( $feature, PERFSEARCH_FILE, true );
+		}
 	}
 }
