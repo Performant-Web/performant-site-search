@@ -17,3 +17,4 @@ Performant Site Search is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* WP-CLI: `wp performant-search search <text>` finds the posts the site's search finds.

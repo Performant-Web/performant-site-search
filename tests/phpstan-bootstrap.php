@@ -43,6 +43,11 @@ if ( ! function_exists( 'WP_CLI\Utils\make_progress_bar' ) ) {
 	/** @return \cli\progress\Bar */
 	function make_progress_bar( string $message, int $count ) {} // phpcs:ignore
 }
+
+if ( ! function_exists( 'WP_CLI\Utils\format_items' ) ) {
+	/** @param array<int, array<string, mixed>> $items */
+	function format_items( string $format, array $items, array $fields ): void {} // phpcs:ignore
+}
 }
 
 namespace cli\progress {
