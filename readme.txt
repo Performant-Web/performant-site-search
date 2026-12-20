@@ -17,4 +17,5 @@ Performant Site Search is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Search: a query with a word no post contains now counts that word as missing, so it uses any-word matching when no post has every word (SPEC §8 F4).
 * WP-CLI: `wp performant-search search <text>` finds the posts the site's search finds.

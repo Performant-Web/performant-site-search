@@ -53,7 +53,7 @@ final class Searcher {
 		$result['dropped'] = array_values( array_diff( $words, $kept ) );
 		$by_term           = self::collect( $kept, $exact, $partial );
 		$result['matches'] = self::describe( $by_term );
-		if ( ! $by_term ) {
+		if ( ! array_filter( $by_term ) ) {
 			return $result;
 		}
 
@@ -102,12 +102,13 @@ final class Searcher {
 	}
 
 	/**
-	 * Per kept word that matched: term_id => weight, whole, doc_count, term. The highest weight wins per term.
+	 * Per kept word: term_id => weight, whole, doc_count, term. The highest weight wins per term.
+	 * A word that matched nothing still has an entry, empty, so Ranker counts it as a query word.
 	 *
 	 * @param string[]                                         $kept    Words used.
 	 * @param array<string, array<string, int>>                $exact   Whole matches.
 	 * @param array<string, array<string, array<string, int>>> $partial Partial matches by query word.
-	 * @return array<string, array<int, array<string, mixed>>> Keyed by query word.
+	 * @return array<string, array<int, array<string, mixed>>> Keyed by query word, in the kept words' order.
 	 */
 	private static function collect( array $kept, array $exact, array $partial ): array {
 		$out = array();
@@ -119,9 +120,7 @@ final class Searcher {
 			if ( isset( $exact[ $word ] ) ) {
 				$terms[ $exact[ $word ]['term_id'] ] = self::entry( $word, $exact[ $word ]['doc_count'], true );
 			}
-			if ( $terms ) {
-				$out[ $word ] = $terms;
-			}
+			$out[ $word ] = $terms;
 		}
 		return $out;
 	}
@@ -152,6 +151,7 @@ final class Searcher {
 	private static function describe( array $by_term ): array {
 		$out = array();
 		foreach ( $by_term as $word => $terms ) {
+			$out[ $word ] = array();
 			foreach ( $terms as $entry ) {
 				$out[ $word ][] = array(
 					'term'      => $entry['term'],
