@@ -457,7 +457,7 @@ The Searches tab shows, for the last 7, 30 (default) or 90 days (today and the 6
 | Indexed posts | table `{prefix}perfsearch_docs`, cap 50,000 rows | empty | yes, always |
 | The queue | table `{prefix}perfsearch_queue`: one row per waiting post or term; above 20,000 rows it is replaced by a build | empty | yes, always |
 | Search counts | table `{prefix}perfsearch_log`: today and the 89 days before it, 500 texts a day, so at most 45,000 rows after the daily clean-up and 45,500 before it (F5) | empty | yes unless "Keep" |
-| Job progress | CORE C5 | none | yes |
+| Job progress | CORE C5: option `perfsearch_jobs` and `perfsearch_joblock_<name>` while a run holds it (autoload off) | none | yes |
 | Event log | CORE C6, 30 days, cap 1,000 | empty | yes unless "Keep" |
 
 Tables (all InnoDB by the database's default; text columns `utf8mb4`):
