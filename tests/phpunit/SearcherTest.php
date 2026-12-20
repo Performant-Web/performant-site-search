@@ -115,6 +115,56 @@ class SearcherTest extends WP_UnitTestCase {
 		);
 	}
 
+	/**
+	 * Indexes one more post and refreshes the counters.
+	 *
+	 * @param string $content The post content.
+	 * @return int The post ID.
+	 */
+	private function add_post( string $content ): int {
+		global $wpdb;
+		$id      = self::factory()->post->create(
+			array(
+				'post_status'  => 'publish',
+				'post_title'   => 'Edge case',
+				'post_content' => $content,
+			)
+		);
+		$indexer = new Indexer( 0, Extractor::skip_terms() );
+		$indexer->index( get_post( $id ) );
+		$this->state['docs']      = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) );
+		$this->state['total_len'] = (int) $wpdb->get_var( 'SELECT SUM(len) FROM ' . Tables::name( 'docs' ) );
+		return $id;
+	}
+
+	public function test_sixty_character_word_is_cut_to_forty_and_still_matches() {
+		global $wpdb;
+		$word = str_repeat( 'qwertyuiop', 6 );
+		$id   = $this->add_post( 'Before ' . $word . ' after' );
+		$cut  = substr( $word, 0, 40 );
+		$this->assertSame( 60, strlen( $word ) );
+		$this->assertSame( 1, (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Tables::name( 'terms' ) . ' WHERE term = %s', $cut ) ) );
+		$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Tables::name( 'terms' ) . ' WHERE term = %s', $word ) ) );
+		$result = $this->search( $word );
+		$this->assertIsArray( $result, is_wp_error( $result ) ? $result->get_error_message() : '' );
+		$this->assertSame( array( $id ), wp_list_pluck( $result['rows'], 'id' ) );
+	}
+
+	public function test_cyrillic_typo_finds_the_post() {
+		global $wpdb;
+		$id    = $this->add_post( 'Привет мир' );
+		$terms = $wpdb->get_col( 'SELECT term FROM ' . Tables::name( 'terms' ) . " WHERE term IN ( 'привет', 'мир' ) ORDER BY term" );
+		$this->assertSame( array( 'мир', 'привет' ), $terms );
+		$result = $this->search( 'привт' );
+		$this->assertIsArray( $result, is_wp_error( $result ) ? $result->get_error_message() : '' );
+		$this->assertSame( array( $id ), wp_list_pluck( $result['rows'], 'id' ) );
+		$kinds = array();
+		foreach ( $result['matches']['привт'] as $match ) {
+			$kinds[ $match['term'] ] = $match['kind'];
+		}
+		$this->assertSame( 'typo1', $kinds['привет'] ?? null );
+	}
+
 	public function test_typo_in_one_of_two_words() {
 		$this->assertSame( array( 2 ), $this->rows( 'bananna bread' ) );
 	}
