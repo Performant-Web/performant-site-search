@@ -17,6 +17,7 @@ Performant Site Search is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Settings → Site Search: the status header, the Overview, Searches and Settings tabs, the counts, the index sizes, and a check that creates a missing table on each visit (SPEC §8 F6).
 * Settings: "Search in" (which content types are searched), the search counts switch and keeping data on delete are stored and saved through one path and `POST /settings`; changing "Search in" starts a build (SPEC §8 F6).
 * Search: a word with a typo (one letter changed, added or missing, or two in a word of 9 letters or more) or two neighbouring letters swapped now finds the posts with the right word (SPEC §8 F4).
 * Search: a query with a word no post contains now counts that word as missing, so it uses any-word matching when no post has every word (SPEC §8 F4).
