@@ -1,0 +1,294 @@
+<?php
+/**
+ * Covers QueryHook: F3 on the lab fixture.
+ *
+ * @package Performant\SiteSearch
+ */
+
+namespace Performant\SiteSearch\Tests;
+
+// phpcs:disable WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing
+
+use Performant\SiteSearch\Core\Events;
+use Performant\SiteSearch\Extractor;
+use Performant\SiteSearch\Indexer;
+use Performant\SiteSearch\QueryHook;
+use Performant\SiteSearch\State;
+use Performant\SiteSearch\Tables;
+use WP_Query;
+use WP_UnitTestCase;
+
+require_once dirname( __DIR__ ) . '/fixtures/search/create.php';
+
+/**
+ * Tests for the class of the same name.
+ */
+class QueryHookTest extends WP_UnitTestCase {
+
+	/**
+	 * Row => post ID.
+	 *
+	 * @var array<int, int>
+	 */
+	private $ids = array();
+
+	/**
+	 * Statements seen on our tables.
+	 *
+	 * @var string[]
+	 */
+	private $ours = array();
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		Tables::drop_all();
+		Tables::ensure();
+		update_option( 'perfsearch_db_version', 1 );
+		$this->ids = perfsearch_lab_create_fixture();
+		global $wpdb;
+		$indexer = new Indexer( 0, Extractor::skip_terms() );
+		for ( $row = 1; $row <= 13; $row++ ) {
+			$indexer->index( get_post( $this->ids[ $row ] ) );
+		}
+		$this->set_state( array() );
+		add_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
+		add_filter( 'query', array( $this, 'watch' ) );
+		$this->ours = array();
+		delete_option( 'perfsearch_log' );
+		unset( $wpdb );
+	}
+
+	public function tear_down() {
+		remove_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
+		remove_filter( 'query', array( $this, 'watch' ) );
+		Tables::drop_all();
+		delete_option( 'perfsearch_db_version' );
+		delete_option( State::OPTION );
+		parent::tear_down();
+	}
+
+	/**
+	 * Records statements on our tables.
+	 *
+	 * @param string $sql The statement.
+	 */
+	public function watch( $sql ) {
+		global $wpdb;
+		if ( false !== strpos( $sql, $wpdb->prefix . 'perfsearch_' ) || false !== strpos( $sql, State::OPTION ) ) {
+			$this->ours[] = $sql;
+		}
+		return $sql;
+	}
+
+	/**
+	 * Writes a ready state with the changes.
+	 *
+	 * @param array<string, mixed> $changes Changes.
+	 */
+	private function set_state( array $changes ): void {
+		global $wpdb;
+		$state = array_merge(
+			State::defaults(),
+			array(
+				'index'     => 'ready',
+				'docs'      => (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) ),
+				'total_len' => (int) $wpdb->get_var( 'SELECT SUM(len) FROM ' . Tables::name( 'docs' ) ),
+				'types'     => array( 'post', 'page', 'lab_recipe' ),
+			),
+			$changes
+		);
+		update_option( State::OPTION, $state );
+		wp_cache_delete( State::OPTION, 'options' );
+	}
+
+	/**
+	 * Rows of the main query's posts.
+	 *
+	 * @param string $url The URL.
+	 * @return int[]
+	 */
+	private function rows( string $url ): array {
+		$this->go_to( $url );
+		global $wp_query;
+		$flip = array_flip( $this->ids );
+		return array_map( fn( $p ) => $flip[ $p->ID ] ?? $p->post_title, $wp_query->posts );
+	}
+
+	public function test_handled_search() {
+		$this->ours = array();
+		$this->assertSame( array( 1, 3 ), $this->rows( '/?s=sourdough' ) );
+		global $wp_query;
+		$this->assertStringNotContainsString( 'post_title LIKE', $wp_query->request );
+		$this->assertLessThanOrEqual( 4, count( $this->ours ) );
+	}
+
+	public function test_post_type_and_tag() {
+		$this->assertSame( array( 3, 7 ), $this->rows( '/?s=bakery&post_type=page' ) );
+		$rows = $this->rows( '/?s=bread&tag=baking' );
+		sort( $rows );
+		$this->assertSame( array( 1, 2 ), $rows );
+	}
+
+	public function test_not_handled() {
+		$this->assertSame( array( 6 ), $this->rows( '/?s=-bread+soup' ) );
+		$this->ours = array();
+		$this->go_to( '/?s=!!!' );
+		$this->go_to( '/?s=a' );
+		$this->assertCount( 0, array_filter( $this->ours, fn( $s ) => false !== strpos( $s, 'perfsearch_terms' ) ) );
+	}
+
+	public function test_draft_not_found() {
+		$this->assertSame( array(), $this->rows( '/?s=starter' ) );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame( array(), $this->rows( '/?s=starter' ) );
+	}
+
+	public function test_filter_false() {
+		add_filter( 'perfsearch_handle_query', '__return_false' );
+		$this->ours = array();
+		$this->rows( '/?s=sourdough' );
+		$this->assertCount( 0, $this->ours );
+	}
+
+	public function test_secondary_query_with_filter() {
+		add_filter( 'perfsearch_handle_query', '__return_true' );
+		$q   = new WP_Query( array( 's' => 'sourdough' ) );
+		$ids = wp_list_pluck( $q->posts, 'ID' );
+		$this->assertSame( array( $this->ids[1], $this->ids[3] ), array_map( 'intval', $ids ) );
+		$q = new WP_Query( array( 's' => '-bread soup' ) );
+		$this->assertStringContainsString( 'LIKE', $q->request );
+	}
+
+	public function test_secondary_query_not_handled_by_default() {
+		$q = new WP_Query( array( 's' => 'sourdough' ) );
+		$this->assertStringContainsString( 'LIKE', $q->request );
+	}
+
+	public function test_max_results() {
+		add_filter( 'perfsearch_max_results', fn() => 1 );
+		$this->assertSame( array( 11 ), $this->rows( '/?s=flour&post_type=lab_recipe' ) );
+	}
+
+	public function test_type_not_in_state() {
+		register_post_type( 'lab_tip', array( 'public' => true ) );
+		$tip = self::factory()->post->create( array( 'post_type' => 'lab_tip', 'post_title' => 'sourdough tip' ) );
+		$this->go_to( '/?s=sourdough&post_type=lab_tip' );
+		global $wp_query;
+		$this->assertStringContainsString( 'LIKE', $wp_query->request );
+		$this->assertCount( 1, $wp_query->posts );
+		$this->assertSame( array( 1, 3 ), $this->rows( '/?s=sourdough' ) );
+		// The DDL in set_up() commits, so the rollback won't remove it.
+		wp_delete_post( $tip, true );
+		unregister_post_type( 'lab_tip' );
+	}
+
+	public function test_not_ready_reads_state_only() {
+		foreach ( array( 'building', 'stopped' ) as $index ) {
+			$this->set_state( array( 'index' => $index ) );
+			$this->ours = array();
+			$this->rows( '/?s=sourdough' );
+			$this->assertCount( 1, $this->ours, $index );
+		}
+	}
+
+	public function test_existing_post_in() {
+		add_action(
+			'pre_get_posts',
+			function ( $q ) {
+				$q->set( 'post__in', array( $this->ids[3], $this->ids[7] ) );
+			},
+			50
+		);
+		$this->assertSame( array( 3 ), $this->rows( '/?s=sourdough' ) );
+	}
+
+	public function test_missing_table_falls_back() {
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'postings' ) );
+		$logged = count( Events::recent( 100, 'failure' ) );
+		$this->assertSame( array( 1, 3 ), $this->sorted( $this->rows( '/?s=sourdough' ) ) );
+		$this->assertCount( $logged + 1, Events::recent( 100, 'failure' ) );
+		global $wp_query;
+		$this->assertStringContainsString( 'LIKE', $wp_query->request );
+		$state = State::get();
+		$this->assertSame( 'stopped', $state['index'] );
+		$this->assertSame( 'table_missing', $state['stopped_by'] );
+		$events = Events::recent( 1, 'failure' );
+		$this->assertSame( 'postings', $events[0]['data']['object'] ?? $events[0]['object'] ?? null );
+	}
+
+	/**
+	 * Sorted rows.
+	 *
+	 * @param int[] $rows Rows.
+	 * @return int[]
+	 */
+	private function sorted( array $rows ): array {
+		sort( $rows );
+		return $rows;
+	}
+
+	/**
+	 * Makes the ranking statement fail.
+	 */
+	private function break_ranking(): void {
+		add_filter(
+			'query',
+			function ( $sql ) {
+				return false !== strpos( $sql, 'perfsearch_postings' ) ? 'SELECT broken FROM nowhere_perfsearch' : $sql;
+			}
+		);
+	}
+
+	public function test_repeated_failures_stop_at_five() {
+		$logged = count( Events::recent( 100, 'failure' ) );
+		$this->break_ranking();
+		for ( $i = 1; $i <= 5; $i++ ) {
+			$this->assertSame( array( 1, 3 ), $this->sorted( $this->rows( '/?s=sourdough' ) ) );
+			$state = State::get();
+			if ( $i < 5 ) {
+				$this->assertSame( 'ready', $state['index'] );
+				$this->assertSame( $i, $state['search_failures'] );
+			}
+		}
+		$this->assertSame( 'stopped', $state['index'] );
+		$this->assertSame( 'search_failed', $state['stopped_by'] );
+		$this->assertCount( $logged + 1, Events::recent( 100, 'failure' ) );
+		$this->assertStringNotContainsString( 'sourdough', wp_json_encode( $state['last_error'] ) );
+	}
+
+	public function test_success_clears_failures() {
+		$this->set_state( array( 'search_failures' => 3 ) );
+		$this->assertSame( array( 1, 3 ), $this->rows( '/?s=sourdough' ) );
+		$this->assertSame( 0, State::get()['search_failures'] );
+		$before     = State::get();
+		$this->ours = array();
+		$this->rows( '/?s=sourdough' );
+		$this->assertSame( $before, State::get() );
+		$this->assertCount( 0, array_filter( $this->ours, fn( $s ) => 0 === stripos( $s, 'UPDATE' ) ) );
+	}
+
+	public function test_failure_while_building_keeps_state() {
+		add_filter(
+			'query',
+			function ( $sql ) {
+				if ( false !== strpos( $sql, 'perfsearch_postings' ) ) {
+					update_option( State::OPTION, array_merge( State::defaults(), array( 'index' => 'building' ) ) );
+					return 'SELECT broken FROM nowhere_perfsearch';
+				}
+				return $sql;
+			}
+		);
+		$this->rows( '/?s=sourdough' );
+		$this->assertSame( 'building', State::get()['index'] );
+	}
+
+	public function test_no_db_version_no_statements() {
+		delete_option( 'perfsearch_db_version' );
+		$this->ours = array();
+		$this->rows( '/?s=sourdough' );
+		$this->assertCount( 0, $this->ours );
+	}
+}
