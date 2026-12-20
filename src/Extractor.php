@@ -7,6 +7,7 @@
 
 namespace Performant\SiteSearch;
 
+use WP_Error;
 use WP_Post;
 
 /**
@@ -49,6 +50,51 @@ final class Extractor {
 		$types = array_values( array_intersect( $eligible, array_map( 'strval', (array) $settings['post_types'] ) ) );
 		sort( $types, SORT_STRING );
 		return $types;
+	}
+
+	/**
+	 * Checks the ticked "Search in" types (SPEC §8 F6).
+	 *
+	 * @param array<int, mixed> $ticked Slugs.
+	 * @return string[]|null|WP_Error Sorted slugs to store, or null when every eligible type is ticked.
+	 */
+	public static function check_types( array $ticked ) {
+		$ticked = array_values( array_unique( array_map( 'strval', $ticked ) ) );
+		sort( $ticked, SORT_STRING );
+		if ( ! $ticked ) {
+			return self::types_error( 'perfsearch_no_types', __( 'Choose at least one content type to search.', 'performant-site-search' ) );
+		}
+		$eligible = self::eligible_types();
+		$bad      = array_values( array_diff( $ticked, $eligible ) );
+		if ( $bad ) {
+			/* translators: %s: a post type slug. */
+			$message = sprintf( __( '%s is not a content type that can be searched.', 'performant-site-search' ), $bad[0] );
+			return self::types_error( 'perfsearch_bad_type', $message );
+		}
+		if ( count( $ticked ) === count( $eligible ) ) {
+			return null;
+		}
+		if ( count( $ticked ) > 30 ) {
+			return self::types_error( 'perfsearch_too_many_types', __( 'Choose up to 30 content types, or all of them.', 'performant-site-search' ) );
+		}
+		return $ticked;
+	}
+
+	/**
+	 * A 400 for the "Search in" field.
+	 *
+	 * @param string $code    Error code.
+	 * @param string $message Plain text.
+	 */
+	private static function types_error( string $code, string $message ): WP_Error {
+		return new WP_Error(
+			$code,
+			$message,
+			array(
+				'status' => 400,
+				'field'  => 'post_types',
+			)
+		);
 	}
 
 	/**
