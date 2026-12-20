@@ -1,0 +1,19 @@
+=== Performant Site Search ===
+Tags: search, site search, better search, fuzzy search, relevance
+Requires at least: 6.8
+Tested up to: 7.2
+Requires PHP: 8.0
+Stable tag: 0.1.0
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+Better site search: results ranked by relevance and forgiving of typos, run entirely on your own site. No outside service, no account.
+
+== Description ==
+
+Performant Site Search is in development and not yet released.
+
+== Changelog ==
+
+= 0.1.0 =
+* In development.

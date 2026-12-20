@@ -1,0 +1,616 @@
+# SPEC: Performant Site Search
+
+<!-- This file moves to a public repo. Facts about other plugins only: nothing about the companies behind them, and nothing about our plans. -->
+
+| Field | Value |
+| --- | --- |
+| Slug | `performant-site-search` (free on WordPress.org when checked 2026-12-06; recheck before submission) |
+| Status | draft |
+| Category | search-growth |
+| Last updated | 2026-12-19 |
+| Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`) |
+| Research | factory `research/performant-site-search.md` (figures of 2026-12-06), rechecked in §4 and §16 |
+| Taste and defaults | factory [`design-guidance.md`](https://github.com/Performant-Web/factory/blob/main/design-guidance.md) |
+| Prefix | `perfsearch_` (options, hooks, tables); REST `performant-search/v1`; namespace `Performant\SiteSearch`; CLI `wp performant-search` |
+
+## 1. One-liner
+
+Better site search: results ranked by relevance and forgiving of typos, run entirely on your own site. No outside service, no account.
+
+(134 characters.)
+
+## 2. The problem and who has it
+
+WordPress's own search looks for the typed letters anywhere in a post and, unless a theme asks otherwise, leans on the date. A visitor who types "sourdouhg" gets nothing, and one who types "bread" gets every post that mentions it, in an order that has little to do with what the post is about. The plugins that fix this either hand the site's content to a search company, or keep an index on the site that can be slow to build, large, and paid for the parts people expect.
+
+| User | Job they hire it for | How they'll judge it |
+| --- | --- | --- |
+| Site owner with a blog, a knowledge base or a small shop | Visitors find the right page from the site's own search box | The best page is first; a small typo still finds it; nothing to set up |
+| Agency or developer | Add good search to a client site without an account, a monthly bill or a slow page | No outside service; the theme's search page keeps working; nothing loads on other pages |
+| Privacy-minded owner | Know what visitors look for, without keeping a record of who looked | Counts only, switched on by the owner, cleared with one button |
+
+## 3. Evidence: the pains we fix
+
+From 81 one- and two-star reviews of the category's top plugins, keyword-tagged, 10% from the last 24 months (factory research, 2026-12-06), and the plugin pages read on the dates in §16. The linked reviews are the research file's; they were not opened again on 2026-12-19.
+
+| # | Pain | Source links | Our answer |
+| --- | --- | --- | --- |
+| P1 | Search that is slow or heavy on the server: "Slow search, consuming too much resources" (35% of low-star reviews are crash or performance reports) | [review](https://wordpress.org/support/topic/slow-search-consuming-too-much-resources/) | An index in the site's own database; a handled search costs at most 6 queries of ours and no scan of the posts table (Must never 2, §10) |
+| P2 | The useful part is paid: "Free version is useless", and the content types searched can't be chosen without paying (21% of low-star reviews are about billing or licensing) | [review](https://wordpress.org/support/topic/free-version-is-useless-dont-waste-your-time/), [review](https://wordpress.org/support/topic/cant-disable-search-media/) | The owner ticks which content types are searched (F6); typo tolerance, the search counts and WP-CLI are all in the free plugin |
+| P3 | Typo tolerance is paid or partial. FiboSearch lists "Fuzzy search" under Pro; Relevanssi's free "fuzzy matching" is partial words, with improved spelling correction in Premium; Ivory Search's fuzzy matching is the start or end of a word | plugin pages (§16) | Typos, partial words and swapped letters are matched by a stated, fixed method (F4) |
+| P4 | The index is large. Relevanssi's page says it "may require large amounts (hundreds of megabytes)" of database space | [Relevanssi](https://wordpress.org/plugins/relevanssi/) | Compact rows, stated caps, and the index's real size shown on our screen (§9, F6); the measured size is recorded nightly (§10) |
+| P5 | No answer when search goes wrong (25% of low-star reviews are about support) | [review](https://wordpress.org/support/topic/no-support-649/), [review](https://wordpress.org/support/topic/no-support-455/) | A status header that says whether our search or WordPress's is answering and why; "Test a search" shows why each result matched (F6); Copy diagnostics |
+| P6 | A search log that records people. In a 2018 support thread, Relevanssi's author wrote that its log holds IP addresses (an option) and the user ID of logged-in users | [thread](https://wordpress.org/support/topic/relevanssi-and-gdpr/) | Counts per day and nothing else, off until the owner switches it on (Must never 6, F5) |
+| P7 | A search plugin that breaks the theme's results page | factory research ("Never break the theme's search template") | WordPress still runs its own query and the theme still draws the page; we add no template, markup, script or style (Must never 3, F3) |
+
+## 4. Competitors and our angle
+
+| Plugin | Active installs | Last updated | Rating | Does well | Falls short |
+| --- | --- | --- | --- | --- | --- |
+| [Relevanssi](https://wordpress.org/plugins/relevanssi/) | 100,000+ | 2026-11-24 (API, 12-06); "4 weeks ago" on the page | 4.8/5 (407: 371 five-star, 12, 4, 4, 16 one-star; 5% are 1–2★) | The closest product: its own index, relevance order, partial-word matching, excerpts with highlights, a query log, custom post types and taxonomies, all free | Requires WordPress 4.9 and PHP 7.1. The page warns the index may need hundreds of megabytes. Improved spelling correction, WP-CLI, weights per post type and PDF content are Premium |
+| [FiboSearch](https://wordpress.org/plugins/ajax-search-for-woocommerce/) | 100,000+ | "4 days ago" on a page copy of 2026-12-19; 2026-10-08 in the API on 12-06 | 4.9/5 (1,815: 1,760, 33, 8, 5, 9; 1% are 1–2★) | Live product search for WooCommerce: title, description and SKU, with image and price in the suggestions | Products only in the free version: posts and pages, the inverted index, fuzzy search, attributes, tags and synonyms are Pro |
+| [Ivory Search](https://wordpress.org/plugins/add-search-to-menu/) | 90,000+ | 2026-10-21 (API, 12-06); "2 months ago" on the page | 4.9/5 (1,564: 1,483, 48, 8, 5, 20; 2% are 1–2★) | Many search forms, each with its own rules; an index-based engine, AJAX search, synonyms, stop words and search analytics in the free version | Requires WordPress 3.9 and PHP 5.2.4. SKU and variation search, ordering by relevance and stemming are Premium. The page does not say what its analytics record |
+| [Ajax Search Lite](https://wordpress.org/plugins/ajax-search-lite/) | 70,000+ (12-06) | 2026-11-30 (12-06) | 4.8/5 (267; 4% are 1–2★) | Live search and filters | Not re-read on 2026-12-19 |
+| [Advanced Woo Search](https://wordpress.org/plugins/advanced-woo-search/) | 60,000+ (12-06) | 2026-12-01 (12-06) | 4.8/5 (248; 4% are 1–2★) | Product search for WooCommerce | Not re-read on 2026-12-19 |
+
+**Our angle in one sentence:** the search WordPress should have had, for the site's own search page: relevance order and real typo tolerance from an index that stays on the site, with nothing to configure and nothing loaded on any other page.
+
+This is a well-liked category (few low-star reviews). We do not try to match the leaders on live product search in v0.1; we do the results page well, for every theme, with no service.
+
+**Parity with the closest competitor's free version** (Relevanssi, page read 2026-12-19; the description only, the plugin was not installed).
+
+| Their free version | Ours | Where |
+| --- | --- | --- |
+| Results sorted by relevance, not by date | v0.1 | F4 |
+| Fuzzy matching: partial words when whole words don't match | v0.1, and more: partial words always count (below whole words), and typos are matched too | F4 |
+| OR query, or require all words (AND) | v0.1: all words; when no post has them all, any word. No setting | F4 |
+| Phrases in quotes | later; in v0.1 the quotes are ignored and the words are searched | F4 |
+| Custom excerpts showing the hit, with the words highlighted | later | §7 |
+| Highlight the words in the document after the click | not doing | §7 |
+| Search comments, tags, categories and custom fields | v0.1: tag, category and other public taxonomy names; custom fields through a developer filter; comments later | F1 |
+| Multisite friendly | v0.1, each site with its own index | §11 |
+| bbPress support | later; not tested in v0.1 | §11 |
+| Gutenberg friendly | v0.1: the text stored in a post's blocks is indexed; blocks whose text is produced when the page is shown are later | F1 |
+| Adjust the weighting of titles, tags and comments | later; v0.1 has fixed weights | F4 |
+| Log queries; show the most popular and the recent ones with no hits | v0.1, as counts per day, off until the owner switches it on | F5 |
+| Restrict searches to categories and tags by a hidden variable or a setting | v0.1 through WordPress's own query variables (`?s=bread&tag=baking`), which keep working; no setting | F3 |
+| Index custom post types and custom taxonomies | v0.1 | F1, F6 |
+| Index the contents of shortcodes | later; v0.1 removes shortcodes from the text | F1 |
+| "Did you mean?" suggestions from successful searches | later; v0.1 already returns the results for the corrected word | F4 |
+| WPML and Polylang support | later; not tested in v0.1 | §11 |
+| Membership plugin support (s2member, Members, Groups and others) | later; the readme says that content a membership plugin hides is indexed like any published post | §11, §13 |
+| Filters for developers | v0.1 | §9 |
+| Throttling for large databases | v0.1: at most 500 results a search, very common words skipped, caps on the index | F4, §9 |
+| A filter to leave post content or titles out of the index | v0.1 | §9 |
+| *Premium:* improved spelling correction | v0.1: typos are matched against the site's own words | F4 |
+| *Premium:* WP-CLI commands | v0.1 | F7 |
+| *Premium:* user-chosen AND or OR, `+` and `-` operators | later; a search with a `-word` is left to WordPress, which supports it | F3 |
+| *Premium:* weights per post type and taxonomy, extra weight for new posts | later | §7 |
+| *Premium:* search and index taxonomy term pages | later | §7 |
+| *Premium:* redirects for searches | later | §7 |
+| *Premium:* attachment content (PDF, Office), user profiles, arbitrary database columns, searching across the sites of a multisite, related posts, settings export and import | not doing | §7 |
+
+## 5. Search keywords
+
+| Field | Value |
+| --- | --- |
+| Head keyword phrase (in the name) | Site Search |
+| Tags (up to 5) | search, site search, better search, fuzzy search, relevance |
+| Other phrases for the readme | wordpress search not working; improve wordpress search results; typo tolerant search; search by relevance; relevanssi alternative; search without a service |
+
+How these were chosen: the category's plugins are named "search", "better search" and "ajax search"; "site search" says what it is and was free as a slug (factory research). The seed phrases are the research file's. A competitor's name appears only in readme text, never in a tag (factory `NAMING.md` rule 4). Volumes were not measured (factory `research/METHOD.md`, known limits).
+
+## 6. Must never
+
+On top of STANDARDS §1. Checked against §4: rule 3 means v0.1 prints no highlighted excerpts on the results page, which the closest competitor's free version does; that is listed as later in §7. No other rule takes away something the category's free versions do.
+
+1. **Send anything off the site.** The plugin makes no HTTP request of any kind, from the server or from a browser, on activation, on a search, while indexing, or ever. There is no outside service to switch on. (The only request the tests allow is the loopback that WordPress's own cron or Action Scheduler may make to the site itself to run a background job, §13.)
+2. **Scan the posts table for a handled search.** In a handled search (F3), WordPress's query contains no `LIKE` on post title, excerpt or content, and ours touch only our own tables.
+3. **Change the page the theme draws.** No template, markup, script or style of ours on any front-end page, the results page included. We change which posts are found and their order, nothing else.
+4. **Reveal text a visitor may not read.** Only searchable posts (defined in §8) are in the index: no draft, pending, scheduled, private, trashed or password-protected post, no post type left out of search, no product hidden from search. A post that becomes a draft, private, trashed or password-protected is held back by WordPress's own query even before the index catches up (F3). A published product switched to "hidden from search" can still be listed until the queue has been worked (F2): its page stays public, so no text is revealed that a visitor could not already read.
+5. **Answer from an incomplete or broken index.** Our search answers only while the index state is `ready`. Until then WordPress's own search answers, and the screen says so. When a query of ours fails, that visitor gets WordPress's own search, never an empty page caused by our failure (F3).
+6. **Record who searched.** The search counts hold the words and a count per day: no IP address, user, cookie, session or time of day. Nothing is recorded until the owner switches it on (F5).
+7. **Index in the request that saves a post, or do unbounded work** (STANDARDS N8). Saving, trashing or deleting only adds rows to the queue; all indexing runs in background batches. Every table has a cap (§9).
+8. **Touch searches that aren't the site's own search page.** Admin list searches, REST API searches, and other plugins' or blocks' own queries are left alone unless a developer opts one in with a filter (F3).
+
+## 7. Scope
+
+| Capability | In v0.1 |
+| --- | --- |
+| An index of the site's posts, pages and other content types in its own database, built and kept current in the background | yes, up to 50,000 posts |
+| The site's search results ranked by relevance, for block themes and classic themes | yes |
+| Typo tolerance, partial words and swapped letters | yes |
+| WooCommerce products found as content: name, descriptions, categories and tags; products hidden from search stay hidden | yes |
+| Choosing which content types are searched | yes |
+| Search counts: most searched, and searches that found nothing, for 90 days | yes, when the owner switches it on |
+| "Test a search" with the reason each result matched; status header; WP-CLI; Copy diagnostics; Site Health info | yes |
+
+The plugin does the whole job of the site's search page for one site, and all of it is free: no account, no card, no key.
+
+**Not doing (v1), and why:**
+- **Live results while typing (a search-as-you-type box).** It needs a public endpoint with its own limits, and a script and markup on every page with a search box. v0.1 gets the results page right first. Later.
+- **Product search by SKU, attributes and variations, and product details in suggestions.** Products are found by their text in v0.1. Product-specific search has its own rules (stock, variations, catalog ordering) and comes later.
+- **Excerpts with the matched words highlighted, "Did you mean?", a notice that a typo was corrected.** Each changes what the theme prints on the results page (Must never 3 in v0.1). Later, as blocks the owner places.
+- **Phrase search in quotes, `+` and `-` operators, synonyms, stemming, adjustable weights, weights per post type, newer-first boosts, search redirects, term pages in results.** Parity rows marked later; added from support requests.
+- **Comments, shortcode output, the output of blocks rendered at view time, and custom fields from a settings screen.** v0.1 indexes stored text; a filter lets a developer add any other text to a post (§9).
+- **Private and password-protected posts for logged-in users who may read them.** WordPress's own search finds them for those users; ours leaves them out in v0.1, so the index never holds text that most visitors may not read.
+- **Languages written without spaces between words (Chinese, Japanese, Thai and others).** v0.1 splits text on spaces and punctuation, so these are found poorly; the readme says so. Later.
+- **Searches in the admin, the REST API and other queries.** Later; a filter opts a query in (F3).
+- **Highlighting on the page after the click, PDF and Office file contents, user profiles, searching across the sites of a multisite, related posts, settings export and import.** Outside the job of a site's search page, or (the last) not needed for three settings.
+- **Anything that calls an outside service or uses AI.** Never (Must never 1; STANDARDS N5).
+
+## 8. User flows and acceptance criteria
+
+Each flow says where its code lives (namespace `Performant\SiteSearch`, under `src/`), what starts it, its empty and error states, and what it leaves out. Capability for our screen, every route and every action: `manage_options` (filter `perfsearch_capability`). v0.1 is done when every box is ticked.
+
+**Build order.** Milestone 1, the index: `Lifecycle`, `Tables`, `State`, `Tokenizer`, `Extractor`, `Indexer` (writing trigram rows from the start), `Jobs\BuildJob`, `wp performant-search build` and `status`, the site-search lab (§12): F1. Milestone 2, answering: `Dictionary` (whole words and partial words), `Ranker`, `Searcher`, `QueryHook` (with its failure path), `wp performant-search search`: F3 and F4 without typos, on a block theme and a classic theme. Milestone 3, keeping current: `Watcher`, `Queue`, `Jobs\IndexJob`, `Jobs\CleanupJob`: F2. Milestone 4, typos: `Typos`, and the typo (trigram) look-up and the swapped-letters look-up in `Dictionary`: the rest of F4. Milestone 5: `Admin\Screen`, `Status`, `Rest`, "Test a search", `SearchLog`, Copy diagnostics, the multisite suite: F5, F6, the rest of F7. Open question 1 (§15) is answered in milestone 1; questions 2 and 3 before the WooCommerce criteria of F1 and F3 are built.
+
+**Words used below.**
+- An *indexed post type* is one ticked under "Search in" (F6). Until the owner saves that setting, it is every viewable post type (`is_post_type_viewable()`) whose `exclude_from_search` is false, except `attachment`.
+- A *covered post type* is an indexed post type that was also in the stored `types` of the last build (F1). Only covered types are answered from the index (F3).
+- A *searchable post* is a post of an indexed post type with status `publish` and no password, which the filter `perfsearch_index_post` has not refused, and which, if it is a WooCommerce `product`, does not carry the `product_visibility` term `exclude-from-search`.
+- *The index* is the four tables `terms`, `trigrams`, `postings` and `docs` (§9). *The queue* is the table of changed posts waiting to be indexed.
+- A *word* is one item of the list the tokenizer returns (F1). *The dictionary* is the `terms` table: every word found in a searchable post, with the number of posts that contain it (`doc_count`).
+- *The index state* is the stored value `index` in the option `perfsearch_state`:
+
+| Stored | Label on our screen | Applies | Who answers a search |
+| --- | --- | --- | --- |
+| `building` | Building | from activation, or from "Build index", until the build finishes | WordPress |
+| `stopped` | Not built | see `stopped_by` below | WordPress |
+| `ready` | On | a build finished | this plugin |
+
+When the state is `stopped`, the state's `stopped_by` says why (it is empty in the other two states):
+
+| `stopped_by` | Set when |
+| --- | --- |
+| `cancel` | "Cancel" on our screen stopped a build (F1) |
+| `build_failed` | a build stopped after 3 failed batches in a row (F1) |
+| `table_missing` | a query of ours failed and `Tables::missing()` found one of the six tables gone, from a search, a job or the CLI; or our screen had to create a table that was missing while the state was `ready` (F3, F6) |
+| `search_failed` | 5 handled searches in a row failed (F3) |
+
+*Writing the state.* Searches, jobs, the CLI and our screen all write `perfsearch_state`, so `State` never saves an array it read earlier. Every write re-reads the option from the database, changes only the writer's own keys, and saves with `UPDATE … WHERE option_value = <what it just read>`; when another writer got in first (no row changed), it re-reads and tries again, up to 3 times, then records a failure. It then refreshes WordPress's options cache for the option. Who may change what:
+- *Asking for a build* (F1): sets `building` and the build keys listed there. *Cancel*: `building` → `stopped`/`cancel`.
+- *A build* (its own `build_id` only): the walk and catch-up keys, the counters, `failed_batches`, `last_error`; `building` → `ready`, or → `stopped` with `build_failed` or `table_missing`.
+- *`IndexJob` and `CleanupJob`*: the counters, `last_indexed_at`, `failed_batches`, `last_error`, `log_missing`; `ready` → `stopped`/`table_missing` only.
+- *A search* (F3): `search_failures`, `search_logged_at`, `last_error`, `log_missing`; `ready` → `stopped` with `search_failed` or `table_missing`, and only if it still reads `ready`.
+- *Our screen*: `ready` → `stopped`/`table_missing` when it had to create an index table or the queue (F6); clears `log_missing` when it creates the counts table.
+No writer changes `index` from any other value than the one named, so a job's batch-end write can never turn `stopped` back into `ready`, and a search can never turn `building` into anything.
+
+- A *handled search* is a search our code answers (F3). Every other search is WordPress's own, unchanged.
+- A *failed search* is a handled search in which a query of ours returned a database error. That visitor gets WordPress's own search (F3).
+
+**F1 Building the index.** Code: `Tables` (create, empty, sizes), `Tokenizer`, `Extractor`, `Indexer`, `Jobs\BuildJob`, `State`. Started by activation, by "Build index" on our screen, by saving a changed "Search in" setting, by `wp performant-search build`, and by the daily clean-up when the indexed post types have changed (F2).
+
+*The tokenizer* (`Tokenizer::words( string $text ): array`, a pure function) does these steps in order, the same for post text and for what a visitor types:
+1. decode HTML entities (`html_entity_decode`, `ENT_QUOTES | ENT_HTML5`, UTF-8);
+2. lower-case (`mb_strtolower`, UTF-8);
+3. remove accents with WordPress's `remove_accents( $text, 'en_US' )`, always with that locale, so the index and the query never disagree;
+4. delete apostrophes (U+0027, U+2019, U+02BC);
+5. split on every run of characters that are not Unicode letters or digits (`/[^\p{L}\p{N}]+/u`);
+6. drop words of one character, and cut words longer than 40 characters to their first 40.
+
+*What is read from a post* (`Extractor`), as four fields:
+
+| Field | Text | Weight |
+| --- | --- | --- |
+| `title` | `post_title` | 5 |
+| `excerpt` | `post_excerpt` as stored (for a product, its short description) | 2 |
+| `terms` | the names of the post's terms in the taxonomies of its post type whose `public` is true (`get_object_taxonomies( $type, 'objects' )`), except `post_format` and WooCommerce's attribute taxonomies (names starting `pa_`; attributes are later, §7); the first 50 terms ordered by name, then term ID. The site's default category (the term in option `default_category`, "Uncategorized" on a new site) and WooCommerce's default product category (option `default_product_cat`) are always left out, whatever they are named: every post with no other category carries them, so their name would match almost every post. The two term IDs in force are stored in the state as `skip_terms` | 2 |
+| `content` | `post_content` with shortcodes removed (`strip_shortcodes`) and tags removed (`wp_strip_all_tags`), the first 100,000 characters | 1 |
+
+The filter `perfsearch_post_fields` may change the four strings before they are tokenized. Per post, the first 3,000 different words are kept, in the order title, excerpt, terms, content; further new words are ignored. For each kept word the indexer stores how often it appears in each field (`tf_title`, `tf_excerpt`, `tf_terms` up to 255; `tf_content` up to 65,535). The post's *length* is 5 × (words in the title) + 2 × (words in the excerpt) + 2 × (words in the terms) + (words in the content), counting every appearance of a kept word.
+
+*Indexing one post* (`Indexer::index( WP_Post $post )`), inside one database transaction, in this order: read the term ids the post has in `postings`; delete those rows; lower their `doc_count` by one; add the post's new words to `terms` (and, for each new word of 4 characters or more, its trigrams to `trigrams`, F4); insert the post's rows in `postings`; raise their `doc_count` by one; write the post's row in `docs` (with its post type). `Indexer::remove( int $post_id )` does the first three steps and deletes the `docs` row. Inserts go in statements of at most 500 rows. At the end of every batch, failed or not, the job recomputes the counters `docs` (`COUNT(*)`) and `total_len` (`SUM(len)`) from the `docs` table in one statement and writes them, with `terms` (the dictionary's row count), to `perfsearch_state`; so a batch that stopped half-way never leaves them stale.
+
+*Asking for a build.* "Build index", saving a changed "Search in", `POST /build`, `wp performant-search build`, activation, the clean-up's type check (F2) and the queue's cap (F2) all ask for a build the same way: one write of `perfsearch_state` sets the state to `building` with a new random `build_id` and `build_requested_at`, clears `stopped_by`, `last_error`, `failed_batches`, `search_failures`, `build_cursor`, `build_done` and `walk_ended_at`; then CORE C5 is asked to run `BuildJob` (the CLI instead runs the same batches itself, F7). From that write on, every search is WordPress's own. A build already running sees the new `build_id` before its next batch and stops (below), so the newest request always wins.
+
+*The build* (`BuildJob`, on CORE C5; one batch is 100 posts or 20 seconds). Each run first takes our job lock (below); if another holder has it, the run asks C5 to run it again in 30 seconds and ends. Before every batch it re-reads the state: if `index` is no longer `building`, or `build_id` is not the one it started with, it frees the lock and ends (a cancel, or a newer request). Its first batch for a `build_id` creates any of the six tables that is missing (`Tables::ensure()`), empties the four index tables and the queue, and stores `skip_terms` (above), `types` (the indexed post types, sorted) and `build_total` (the number of posts of those types with status `publish` and no password). *The walk:* each batch takes the next 100 such posts by ID, highest first, below the stored `build_cursor` (no limit in the first batch); indexes those that are searchable; and only when the batch succeeds stores the lowest ID it took as the new cursor and adds the number examined to `build_done`. Before each batch it checks the queue's cap (F2): if the queue holds more than 20,000 rows, it asks for a new build. When a batch finds no post, the walk is over and `walk_ended_at` is set. *The catch-up:* the build then works the queue rows queued at or before `walk_ended_at`, oldest first, in `IndexJob`'s batches (100 rows or 20 seconds, F2), still `building`, until none is left; rows queued later stay for `IndexJob`. (Term rows add their posts with the time they are added, so a renamed term with many posts stays bounded too.) Then it sets the state to `ready` and `built_at` to the time (only if `build_id` is still its own), records one entry in the event log (posts indexed, seconds), frees the lock, and starts `IndexJob` if the queue is not empty. While the state is `building`, a search is WordPress's own.
+
+*Caps.* The index holds at most 50,000 posts (filter `perfsearch_max_posts`). A build stops walking when it gets there, so the 50,000 with the highest IDs are in. After that, a post that is not yet in the index is added only if its ID is higher than the lowest ID in `docs`, and that lowest post is removed to make room. The dictionary holds at most 500,000 words (filter `perfsearch_max_terms`): past that, new words are not added (the post is indexed without them) and `terms_full` is set in the state until the next build. The status header reports both (F6).
+
+*Errors.* A database error stops the batch; nothing of that batch moves the cursor or `build_done`, so the same posts are tried again in the next batch. The error is recorded with `Events::failure` and stored as `last_error` (redacted, §13). If `Tables::missing()` then finds an index table or the queue gone, the build stops at once (`stopped`, `stopped_by` `table_missing`). Otherwise, after 3 failed batches in a row the build stops (`stopped`, `stopped_by` `build_failed`). "Cancel" on our screen, or `POST /jobs/cancel`, sets `stopped` with `stopped_by` `cancel`; the build, in the background or in the CLI, sees it before its next batch and stops. "Build index" always starts again from empty.
+
+*Our job lock.* One job of ours runs at a time: `BuildJob`, `IndexJob`, `CleanupJob`, `wp performant-search build` and `wp performant-search update`. CORE C5's lock is per job, so the plugin keeps its own lock, in the option `perfsearch_lock` (autoload off): the holder's name, a random token, and a heartbeat time.
+- *Taking it:* `add_option()`, which fails when the option already exists, so two takers can't both win. If it exists and its heartbeat is more than 5 minutes old (15 times the longest batch), the lock has *expired*: a taker replaces it with one `UPDATE … WHERE option_value = <the expired value>`, so only one taker wins.
+- *Holding it:* the holder writes a new heartbeat at the start of every batch, with an `UPDATE` that matches its own token. If that matches no row, it has lost the lock to a taker and ends at once, without writing anything else.
+- *Freeing it:* the holder deletes the option (matching its token) when it ends, also after an error (`finally`), and the CLI also on PHP shutdown. A holder that dies without freeing it (a fatal error, a time-out, Ctrl-C in the CLI) leaves a lock that expires 5 minutes after its last heartbeat.
+- *No lost wake-up:* every holder, after freeing the lock, starts `IndexJob` if the state is `ready` and the queue is not empty. `Watcher` asks C5 to run `IndexJob` after every save whatever the lock says; a run that finds the lock held simply ends, and the holder's check picks up the rows.
+- *A build asked for while another job holds the lock:* `IndexJob` and `CleanupJob` re-read the state before every batch and end when it is `building` (the build empties the queue, so nothing is lost); the waiting `BuildJob` then takes the lock. `wp performant-search build` waits up to 60 seconds for the lock, then exits 1 with "Another job of ours is still running".
+- *A build asked for while a build runs:* saving a changed "Search in" asks for a new build (the running one stops before its next batch). `POST /build` refuses with 409 `perfsearch_busy` and `wp performant-search build` exits 1 with "A build is already running", unless the build has stalled (below). The clean-up's type check is skipped.
+- *A stalled build:* the state is `building` and either the lock's heartbeat, or `build_requested_at` when no lock is held, is more than 10 minutes old. The header shows the amber "stalled" line (F6) with "Build index", which asks for a new build; `POST /build` and `wp performant-search build` are then allowed too. A build whose process died can also continue by itself: when C5 runs `BuildJob` again and the lock has expired, it takes the lock and carries on from `build_cursor`.
+
+- [ ] Given the lab fixture (§12: 12 searchable posts and 5 that are not), when the plugin is activated and the job has run to the end, then the state is `ready`, `docs` has exactly 12 rows, and none of the 5 others has a row in `docs` or `postings`.
+- [ ] Given the text `Café-Crème's E-mail us at 9 AM`, when it is tokenized, then the words are `cafe`, `cremes`, `mail`, `us`, `at`, `am`, in that order.
+- [ ] Given lab post 1, when it is indexed, then the word `sourdough` has `tf_title` 1 and `tf_content` 1, the word `baking` has `tf_terms` 1 and nothing else, and the post's length is 36 (4 title words × 5, 14 content words, 1 term word × 2).
+- [ ] Given a post whose content holds 3,500 different words, when it is indexed, then it has exactly 3,000 rows in `postings`.
+- [ ] Given `perfsearch_max_posts` filtered to 10 on the lab fixture, when the build finishes, then `docs` holds the 10 searchable posts with the highest IDs, and the status header shows the "index is full" line.
+- [ ] Given a build in progress, when a visitor searches, then the request runs no query on our index tables and WordPress's own search answers.
+- [ ] Given "Cancel" during a build, then the job stops within one batch, the state is `stopped` with `stopped_by` `cancel`, and the header offers "Build index".
+- [ ] Given three batches in a row that fail with a database error (the lab makes every insert into `postings` fail, with all six tables present), then the state is `stopped` with `stopped_by` `build_failed`, the header shows the error, and the event log has 3 failures.
+- [ ] Given the lab drops the `postings` table during a build, then the build stops after that first failed batch, the state is `stopped` with `stopped_by` `table_missing`, and pressing "Build index" creates the table again and the build ends `ready`.
+- [ ] Given the lab fixture (every post carries the default category "Uncategorized"), when the build finishes, then the word `uncategorized` is not in the dictionary and a search for "uncategorized" finds nothing; given post 2 is also put in a second category "Breakfast", then "breakfast" finds post 2. Given the default category is renamed "Misc" and the queue has been worked, then "misc" finds nothing.
+- [ ] Given an `IndexJob` running, when "Build index" is pressed, then `IndexJob` stops after its current batch, the build starts, and the two never run batches at the same time.
+- [ ] Given two processes that try to take the free lock at the same moment, then exactly one gets it; given a lock whose heartbeat is 6 minutes old, then a taker gets it, and the old holder, at its next heartbeat, finds its token gone and ends without writing.
+- [ ] Given a build whose process is killed after 3 batches (the lab ends the request with a fatal error), then after 5 minutes the lock has expired, the next `BuildJob` run takes it and carries on from `build_cursor`, and the build ends `ready` with `docs` holding the same 12 rows as an uninterrupted build.
+- [ ] Given the state `building`, no lock and no scheduled job, and `build_requested_at` 11 minutes ago, then the header shows the amber "stalled" line with "Build index", and `POST /build` is accepted (200, not 409).
+- [ ] Given a batch that fails once and then succeeds, then `build_cursor` and `build_done` move only after the successful one, and no post is skipped.
+- [ ] Given 40 posts saved while the walk runs and 10 more saved during the catch-up, when the build ends, then the 40 are indexed, the state is `ready`, and the 10 are left in the queue for `IndexJob`, which starts at once.
+- [ ] Given a WooCommerce product whose catalog visibility is "Shop only" or "Hidden", when the build finishes, then it has no row in `docs`; a product set to "Shop and search results" has one, with its name, short description, description, categories and tags indexed.
+- [ ] Empty state (a site with no searchable post): the build finishes at once, the state is `ready`, and the header says "Search is on. 0 posts indexed. Last updated <time>." (<time> as defined in F6's header table).
+
+**F2 Keeping the index current.** Code: `Watcher` (hooks), `Queue`, `Jobs\IndexJob`, `Jobs\CleanupJob`. Started by WordPress's own events; nothing here runs on a page view.
+
+`Watcher` listens to `wp_after_insert_post`, `transition_post_status`, `post_updated`, `deleted_post`, `set_object_terms`, `deleted_term_relationships` (each names a post), and `edited_term` (a term). For a post of an indexed post type, whatever its status, it remembers the post's ID in memory; on `post_updated` it also remembers a post whose type before the update was an indexed post type, so a post moved to a type that is not indexed is removed from the index. For an edited term of a taxonomy the `terms` field reads, it remembers the term. At `shutdown` it writes what it remembered to the queue, in `INSERT IGNORE` statements of at most 500 rows (a post or term already waiting is not added twice), and asks CORE C5 to run `IndexJob` (C5 keeps one scheduled run per job; a run that finds our lock held ends at once, and the holder starts `IndexJob` when it frees the lock, F1). If the insert fails, the failure is recorded as in F3's failure path (at most one event an hour) and `Tables::missing()` runs; a missing queue table sets `stopped` with `stopped_by` `table_missing`. That is all a save does: no indexing happens in the request.
+
+`IndexJob` (one batch is 100 queue rows, oldest first, or 20 seconds): for a post row, it loads the post and indexes it if it is searchable, removes it from the index if it is not, then deletes the row. For a term row, it adds the next 500 posts that have that term (by ID, above the row's `cursor_id`) to the queue and moves the cursor; when fewer than 500 come back, it deletes the term row. Each run takes our job lock first (F1) and ends if it can't. The job ends when the queue is empty; nothing is scheduled while the queue is empty. Before every batch it re-reads the state: if it is `stopped` it empties the queue and ends; if it is `building` it ends (the build empties the queue). *The queue's cap:* before every batch, if the queue holds more than 20,000 rows, it starts a build instead (F1); a build checks the same cap before each of its batches. One job of ours runs at a time (F1). A failed batch leaves its rows in the queue and is recorded with `Events::failure`; if `Tables::missing()` finds an index table or the queue gone, the state becomes `stopped` with `stopped_by` `table_missing` at once; otherwise, after 3 failed batches in a row the job stops until "Update now" or the next save, and the header shows the error.
+
+`CleanupJob` (daily, on CORE C5, a job of ours like the others: it takes our job lock, and if the lock is held it tries again in 30 minutes, the same day): deletes search-count rows dated before today − 89 days (UTC), so today and the 89 days before it are kept, 1,000 rows a batch; deletes dictionary words whose `doc_count` is 0, with their trigrams, 500 words a batch, and lowers the state's `terms` counter by the number deleted; and, only while the state is `ready`, asks for a build when the indexed post types differ from the stored `types`, or the default-category term IDs differ from the stored `skip_terms` (F1); after a cancel or a stop it never rebuilds by itself. Before every batch it re-reads the state and ends if it is `building`. A failed batch is recorded with `Events::failure` and the job ends; it runs again the next day (a missing table follows the rule in F3). When it frees the lock and the queue is not empty, it starts `IndexJob`.
+
+*Sites without tables.* Where the autoloaded option `perfsearch_db_version` is not set (a site of a network that existed before network activation and has not been set up yet, §11), `Watcher`, `QueryHook` and the jobs do nothing.
+
+- [ ] Given the state is `ready`, when lab post 6's title is changed from "Winter soup" to "Winter stew" and the queue has been worked, then a search for "stew" finds post 6, and a search for "soup" finds post 5 only.
+- [ ] Given the same edit, then the save request ran exactly one statement on our tables (the `INSERT IGNORE` into the queue, at shutdown) and none on the four index tables.
+- [ ] Given one request that saves 600 posts, then exactly 2 queue statements run (500 rows and 100 rows).
+- [ ] Given lab post 1 is moved to the trash, then a search for "sourdough" finds page 3 only, both before the queue is worked (WordPress's own query holds post 1 back) and after it (post 1 has no row in `docs`).
+- [ ] Given page 3 gets a password, then a search for "sourdough" by a logged-out visitor and by an administrator finds post 1 only, before and after the queue is worked.
+- [ ] Given the tag "Baking" is renamed "Patisserie" and the queue has been worked, then "patisserie" finds posts 1 and 2 and "baking" finds nothing.
+- [ ] Given a post is deleted permanently, when the queue has been worked, then it has no row in `docs` or `postings`, and the `doc_count` of each of its words is one lower.
+- [ ] Given the queue is empty, then no event of ours is scheduled except the daily clean-up.
+- [ ] Given a search-count row dated 90 days ago and one dated 89 days ago (UTC), when the clean-up runs, then only the first is deleted.
+- [ ] Given lab post 11 (`lab_recipe`) is moved to the post type `lab_note` (not indexed) and the queue has been worked, then it has no row in `docs`, and "flatbread" finds nothing.
+- [ ] Given 20,001 rows in the queue, when `IndexJob` is about to run a batch, then it starts a build instead and the queue is empty when the build starts.
+- [ ] Given a dictionary word with `doc_count` 0, when the clean-up runs, then the word and its trigrams are gone and the state's `terms` counter is one lower; and while the clean-up holds the lock, `IndexJob` does not run a batch.
+- [ ] Given the state `stopped` with `stopped_by` `cancel` and the indexed post types changed since the last build, when the clean-up runs, then no build is asked for and the state stays `stopped`.
+- [ ] Given `IndexJob` holding the lock and finding the queue empty, when a post is saved at that moment (its `IndexJob` run finds the lock held and ends), then after the holder frees the lock the post is indexed, with no further save.
+- [ ] Given a network site whose `perfsearch_db_version` is not set, when a post is saved and a visitor searches there, then no statement runs on our tables and WordPress's own search answers.
+
+**F3 Taking over the site's search.** Code: `QueryHook`. Started by WordPress preparing any query (`pre_get_posts`, priority 100).
+
+`QueryHook` looks only at queries whose `s` is not empty; every other query is left alone at no cost. For such a query it decides, in this order, and at the first "no" does nothing, so WordPress answers as it always has:
+1. *Is it the site's search?* True when it is the main query of a front-end request (`is_main_query()`, not `is_admin()`) and `is_search()` is true. This needs no database read.
+2. *The filter.* `perfsearch_handle_query( bool $handle, WP_Query $query )` receives the answer to 1 and returns the decision. A developer may return false to stand down, or true for any other query with `s` (a secondary query, an admin or REST query). It runs before any database read.
+3. *Can we answer it?* Neither `exact` nor `sentence` is set, and no word of `s` starts with a hyphen (WordPress's own "exclude this word" form); the tokenizer finds at least one word in `s`; and the query asks for no post type, for `any`, or only for *covered post types*: types that are indexed now and were also in the stored `types` of the last build (a type that became indexed since then, such as WooCommerce's `product` after WooCommerce is activated, has no posts in the index until the next build, so a search asking for it is left to WordPress). These hold for every query, opted in or not: the filter cannot waive them.
+4. *Is the index ready?* The index state is `ready`. This is the one database read, and it happens only for a query that passed 1 to 3.
+
+A query that passes all four is a *handled search*. Only a handled search for which step 1 was true (the site's own search page) is recorded in the search counts (F5).
+
+For a handled search, `QueryHook` asks `Searcher` for the ranked post IDs (F4), passing the post types the query asks for (all covered post types for none or `any`; until the next build, a newly indexed type is not in a general search's results), and changes the query like this, leaving every other query variable as it was:
+- `post__in` becomes the ranked IDs (at most 500). If the query already had a `post__in`, only the IDs in both are kept, in our order. IDs listed in `post__not_in` are removed and `post__not_in` is emptied (WordPress cannot combine the two). When no ID is left, `post__in` is `[0]`, so nothing is found.
+- `orderby` becomes `post__in` when it was empty or `relevance`; any other `orderby` (a shop's "sort by price") is kept.
+- `has_password` becomes false when it was not set; `post_status` becomes `publish` when it was not set (the index holds only published posts, so a post just made private is not listed even for a user who may read it, before or after the queue is worked); `ignore_sticky_posts` becomes true.
+- the search SQL WordPress would add is removed (the `posts_search` filter returns an empty string for this query), so no `LIKE` runs. `s` itself stays, so `is_search()`, `get_search_query()` and the theme's "Search results for" heading work as before.
+
+WordPress then runs its own query. So the post type, category, tag, date and author variables in the address, the status and permission rules, other plugins' query filters, the theme's posts per page and pagination all keep working, and a post that is no longer published is held back even if the index has not caught up. The theme draws the page: a block theme's Query Loop that takes its query from the template, and a classic theme's `search.php` loop, both show the main query. When nothing is found, the theme's own "nothing found" text shows.
+
+*What WordPress's other conditions do to our list.* The post type is applied inside our search (the `docs` table stores each post's type), so the 500 are always of the types asked for. Every other condition (a category, a tag, an author, a date, another plugin's filter, a post WordPress holds back because the index has not caught up yet) is applied by WordPress after our list is made. So a search narrowed that way lists only the matches among our first 500, and the choice between *all words* and *any word* (F4 step 5) is made before those conditions: a narrowed search can show "nothing found" when the posts that had all the words are filtered out. This is accepted in v0.1.
+
+*When our search fails* (a *failed search*). `Searcher` runs every query of ours with `$wpdb` errors suppressed (`$wpdb->suppress_errors()`, restored afterwards), so no database error is ever printed on the page, and checks each result. If any query of ours returns a database error, `Searcher` stops and returns a failure instead of a list. `QueryHook` then leaves the query exactly as it was (no `post__in`, no `orderby`, and the `posts_search` filter is not added), so WordPress's own search answers that visitor; a visitor is never shown "nothing found" because of our failure. Then, in this order:
+1. The failure is recorded with `Events::failure( 'search', <database error>, [ 'fix' => <fix> ] )` (CORE C6; STANDARDS N10), at most one entry an hour while failures continue (the state's `search_logged_at` holds when the last one was written, and the state has already been read); the entry holds the database error, redacted (§13), and never the visitor's text. Every failure stores the redacted error as `last_error`; steps 1 to 3 write the state once.
+2. `Tables::missing()` checks that the six tables exist (one query, run only after a failure). If an index table (`terms`, `trigrams`, `postings`, `docs`) or the queue is gone, the state becomes `stopped` with `stopped_by` `table_missing` at once: the index can no longer be trusted or kept current.
+3. Otherwise the state's `search_failures` is raised by one. When it reaches 5, the state becomes `stopped` with `stopped_by` `search_failed`, and every later search is WordPress's own until "Build index" is pressed (the status header is red, F6).
+4. A handled search that succeeds while `search_failures` is above 0 sets it back to 0. When it is already 0 (the normal case) nothing is written, so a successful search costs no extra statement.
+
+Requests that fail at the same moment may each raise the count, so it is a count of failures recorded, not a strict sequence. A failed search is not recorded in the search counts. If only the counts statement fails (F5), the visitor keeps our results; the failure is recorded as in step 1, `Tables::missing()` runs, and `search_failures` is not raised. If the counts table `log` is the one missing, search goes on, `log_missing` is set in the state, counting pauses (no counts statement runs while it is set), and the header shows its amber line (F6); the next visit to our screen creates the table again and clears `log_missing`. A missing index table or queue found this way stops search as in step 2.
+
+Out of scope, unless a developer opts the query in at step 2: admin searches, REST searches, Query Loop blocks with their own search word, other plugins' AJAX searches. Always out of scope: the search form itself.
+
+- [ ] Given the lab fixture on a block theme and on a classic theme (§11), when a visitor searches for "sourdough", then the results page lists post 1 then page 3, drawn by the theme's own template, and the page contains no markup, script or style of ours.
+- [ ] Given that search, then the request's SQL contains no `LIKE` on `post_title`, `post_excerpt` or `post_content`, and at most 6 queries ran on our tables.
+- [ ] Given `?s=bakery&post_type=page`, then pages 3 and 7 are listed, in that order, and post 12 is not.
+- [ ] Given `?s=bread&tag=baking`, then posts 1 and 2 are listed and post 5 is not.
+- [ ] Given `?s=-bread soup`, then the search is not handled, and WordPress's own search lists post 6 only.
+- [ ] Given `?s=!!!` (no word), then the search is not handled.
+- [ ] Given a search for "starter" (a word found only in the draft, post 13), by a visitor and by an administrator, then the theme's "nothing found" text shows.
+- [ ] Given the large fixture, a theme set to 10 posts per page, and a search that matches more than 500 posts, then pages 1 to 50 each show 10 results, there is no page 51, and no post appears twice.
+- [ ] Given a filter that returns false from `perfsearch_handle_query`, then WordPress's own search answers and no query runs on our tables.
+- [ ] Given counts on and the lab drops the `log` table, when a visitor searches "sourdough", then the page lists post 1 then page 3 from our search, the state stays `ready` with `log_missing` set, and no further counts statement runs; the next visit to our screen creates `log`, shows its amber line once, and the state is still `ready`.
+- [ ] Given the state `ready` with stored `types` of `post`, `page` and `lab_recipe`, when a new viewable post type `lab_tip` is registered (so it is indexed under the default setting) and a post of it holding "sourdough" is published, then `?s=sourdough&post_type=lab_tip` is not handled and WordPress's own search lists that post; `?s=sourdough` is handled and lists post 1 then page 3; after a build, both are handled.
+- [ ] Given a secondary `WP_Query` with `s` set to "sourdouhg" and a filter that returns true for it, then it lists post 1 then page 3, and no search-count row is added; given the same query with `s` set to "-bread soup", then it is not handled although the filter returns true.
+- [ ] Given the state `ready` and the lab drops the `postings` table, when a logged-out visitor searches "sourdough", then the page lists post 1 and page 3 from WordPress's own search (its SQL has the `LIKE`), no database error text is on the page, the state is `stopped` with `stopped_by` `table_missing`, the event log has exactly 1 `search` failure, and the status header shows the red `table_missing` line.
+- [ ] Given the state `ready`, all six tables present, and the lab makes the ranking statement fail, when a logged-out visitor searches "sourdough" 5 times, then each of the 5 pages lists post 1 and page 3 from WordPress's own search; after the 4th the state is still `ready` with `search_failures` 4; after the 5th it is `stopped` with `stopped_by` `search_failed`; and the event log has exactly 1 `search` failure for that hour.
+- [ ] Given `search_failures` is 3 and the lab no longer makes a statement fail, when a visitor searches "sourdough", then our search answers (post 1 then page 3) and `search_failures` is 0; a further successful search writes nothing to `perfsearch_state`.
+- [ ] Given counts on and the lab makes only the counts statement fail, when a visitor searches "sourdough", then the page shows our results, `search_failures` stays 0, and the event log has 1 `search` failure.
+- [ ] Given `perfsearch_max_results` filtered to 1 on the lab fixture, when `?s=flour&post_type=lab_recipe` is searched, then post 11 is listed (the post type is applied before the cap, so post 1, which also has "flour", cannot take the one place).
+- [ ] Given WooCommerce and `?s=knife&post_type=product&orderby=price`, then only products that match "knife" are listed and they are in price order.
+- [ ] Given an admin search on the Posts screen, and a REST request to `/wp/v2/posts?search=sourdough`, then neither is handled.
+
+**F4 Matching and ranking.** Code: `Searcher` (the steps), `Dictionary` (look-ups in `terms` and `trigrams`), `Typos` (pure functions), `Ranker` (the ranking statement). Started by `QueryHook`, by "Test a search" and by `wp performant-search search`; all three get the same answer. No AI and no outside service: every step is fixed arithmetic on the site's own words.
+
+*Step 1, the query's words.* Tokenize the typed text (F1) and keep the first 8 different words.
+
+*Step 2, common words.* A word is *common* when it is in the dictionary with a `doc_count` above half the number of indexed posts. If at least one of the query's words is not common, the common ones are dropped: they neither narrow nor score. If all are common, all are kept. (The standard ranking formula gives such words no weight or a negative one, §16.)
+
+*Step 3, the dictionary words each query word matches.* Only dictionary words with a `doc_count` above 0 count. A dictionary word matched in more than one way counts once, the highest weight winning.
+
+| Kind | Applies to a query word | Matches | Weight |
+| --- | --- | --- | --- |
+| whole word | always | the dictionary word equal to it | 1 |
+| partial word | of 3 characters or more | dictionary words that start with it and are longer: the 10 with the highest `doc_count`, ties in alphabetical order | 0.6 |
+| swapped letters | of 5 characters or more, with no digit | dictionary words equal to the query word with two neighbouring letters swapped, the first letter never moved | 0.4 |
+| one typo | of 5 characters or more, with no digit | dictionary words one letter away (one letter changed, added or missing) with the same first letter | 0.4 |
+| two typos | of 9 characters or more, with no digit | dictionary words two letters away with the same first letter | 0.2 |
+
+For the two typo kinds together, at most 5 dictionary words are kept per query word: fewest typos first, then highest `doc_count`, then alphabetical order.
+
+*How typos are found* (the method is the textbook one: candidates from a trigram index, then checked by edit distance, §16). A word's *trigrams* are every run of 3 characters in the word with `$` put before and after it: `bread` gives `$br`, `bre`, `rea`, `ead`, `ad$`. For a query word of L characters that allows d typos (1 or 2), with D different trigrams, `Dictionary` reads from `trigrams` the dictionary words of length L − d to L + d that share at least D − 3d of those trigrams (never fewer than 1), takes the 200 that share the most (ties: higher `doc_count`, then alphabetical), and `Typos::distance()` keeps those within d. The distance is the Levenshtein distance counted in characters, not bytes: the smallest number of single-character changes, additions and removals. One such edit changes at most 3 of a word's trigrams, which is where D − 3d comes from. A query word of 9 characters or more runs one trigram look-up, with d = 2 (length L − 2 to L + 2, at least D − 6 shared trigrams), and `Typos::distance()` then sorts each candidate into one typo or two; a word of 5 to 8 characters runs it with d = 1. So `Dictionary` reads `trigrams` at most once per query word. Swapped letters are found without the trigram table: `Typos::swaps()` lists the L − 2 variants of the query word and `Dictionary` looks them up as whole words.
+
+*Step 4, ranking* (`Ranker`, one SQL statement over `postings` and `docs`, counting only posts whose `docs.post_type` is one of the post types `Searcher` was given: those of the query for `QueryHook`, all covered post types (F3) for "Test a search" and the CLI). With N the number of indexed posts, `avg` the mean post length (`total_len` ÷ N), and for a dictionary word t found in n posts:
+
+- `idf(t) = ln( 1 + (N − n + 0.5) ÷ (n + 0.5) )`
+- for a post d holding t: `f = 5 × tf_title + 2 × tf_excerpt + 2 × tf_terms + tf_content`
+- `part(t, d) = idf(t) × f × 2.2 ÷ ( f + 1.2 × (0.25 + 0.75 × len(d) ÷ avg) )`
+
+This is BM25 with k1 = 1.2 and b = 0.75 (§16). For each query word, a post's value is the highest `weight × part` among the dictionary words that query word matched; the post's *score* is the sum over the query words. `matched` is how many query words the post matched in any way; `whole` is how many it matched as whole words.
+
+*Step 5, which posts and in what order.* "The query words" from here on are those kept after step 2. If at least one post has `matched` equal to the number of query words, the results are those posts only (*all words*). Otherwise the results are every post with `matched` of 1 or more (*any word*). The order is: `matched`, highest first; then `whole`, highest first; then score, highest first; then post ID, highest first. The first 500 are returned (filter `perfsearch_max_results`). When the index holds no post, or no query word matched a dictionary word, the result is empty and the ranking statement is not run.
+
+The filter `perfsearch_results( int[] $ids, string $query )` may remove or reorder the IDs; IDs it adds are dropped.
+
+*When a query fails.* If any statement of steps 2 to 5 returns a database error, `Searcher` returns a failure carrying the error, never an empty list. `QueryHook` handles it as in F3; "Test a search" shows "The search failed: <database error>." and the CLI exits 1 with the same text. Only `QueryHook` raises `search_failures`.
+
+- [ ] Given the lab fixture, when "sourdough" is searched, then the results are post 1 then page 3 (post 1 has the word in its title).
+- [ ] Given "sourdouhg" (two letters swapped), "sordough" (a letter missing) and "sourdoug" (a partial word), then each returns post 1 then page 3.
+- [ ] Given "bred" (4 characters: no typo matching, and no dictionary word starts with it), then nothing is found.
+- [ ] Given "brea", then posts 1, 2 and 5 are found (partial word of "bread") and post 11 ("Flatbread") is not.
+- [ ] Given "bananna bread", then post 2 is the only result (all words: "bananna" is one typo from "banana").
+- [ ] Given "tomato", then post 5 is first (whole word, in its title) and post 4 second (partial word, "tomatoes").
+- [ ] Given "sourdough tomatoes" (no post has both), then the results are posts 1, 3 and 4 and no other.
+- [ ] Given "the sourdough", then the results are the same two as for "sourdough" ("the" is in all 12 posts and is dropped); given "the" alone, then all 12 posts are found.
+- [ ] Given "cafe", "café" and "CAFÉ", then each finds post 8.
+- [ ] Given "baking" (a tag name), then posts 1 and 2 are found; given "flatbread", then post 11 (a custom post type) is found.
+- [ ] Given "winter", then post 6 (title) is before post 10 (content).
+- [ ] Given `Typos::distance( 'sordough', 'sourdough' )`, then it is 1; given `( 'bananna', 'bananas' )`, then 2; given `( 'café', 'cafe' )` before accents are removed, then 1 (characters, not bytes).
+- [ ] Given `Typos::swaps( 'bread' )`, then it is `berad`, `braed`, `breda` (3 variants, the first letter never moved).
+- [ ] Given a query of 10 different words, then only the first 8 are used.
+
+**F5 Search counts.** Code: `SearchLog`, the Searches tab of `Admin\Screen`. Off by default. The switch, "Count what visitors search for", is offered on the Overview tab with one sentence saying what is kept, and lives on the Settings tab after that.
+
+When it is on, a handled search of the site's search page (F3 step 1) that did not fail is recorded if all of these hold: it is the first page of results, not a feed; the person searching cannot manage the plugin (`perfsearch_capability`); the typed text has no `@` and fewer than 7 digits in all; and the *recorded text* is at most 100 characters long (counted in characters, not bytes). The recorded text is the query's words after the tokenizer (step 1 of F4, common words included), joined by single spaces; it is what is measured because removing accents can make text longer ("æ" becomes "ae"). It is written in one statement: the row for today's date (UTC) and that text gets `searches` + 1, and `zero` + 1 when F4 returned no post. A day holds at most 500 different texts (filter `perfsearch_log_daily_cap`): once there, a text not yet recorded that day is not added, and those already there keep counting. The daily clean-up keeps today and the 89 days before it (UTC) and deletes older rows (F2). So the table holds at most 45,000 rows after a clean-up (90 days × 500), and at most 45,500 in the hours between midnight UTC and that day's clean-up.
+
+The Searches tab shows, for the last 7, 30 (default) or 90 days (today and the 6, 29 or 89 days before it, by UTC date): "Most searched" (the 50 texts with the highest total, with the count) and "Found nothing" (the 50 texts with the highest `zero` total, with that count). "Clear counts" empties the table after a confirmation. Switching the counts off stops recording and keeps the rows.
+
+| State | Shown on the Searches tab |
+| --- | --- |
+| Counts off, table empty | "Search counts are off. Switch them on to see what visitors look for and what they don't find. Only the words and a count per day are kept: nothing about who searched." with the switch |
+| Counts off, rows exist | the lists, and "Search counts are off. Nothing new is being counted." |
+| Counts on, no rows yet | "No searches counted yet." |
+| The index state is not `ready` | above the lists: "Searches are only counted while this plugin's search is on." |
+
+- [ ] Given the default settings, when 3 visitors search, then the counts table is empty.
+- [ ] Given counts on, when "Sourdough bread" is searched twice and "sourdough  BREAD" once by logged-out visitors, then one row exists for today with the text `sourdough bread`, `searches` 3 and `zero` 0.
+- [ ] Given counts on, when "bred" is searched, then its row has `searches` 1 and `zero` 1, and it appears under "Found nothing".
+- [ ] Given counts on, when "jane@example.com", "call 416 555 0199" and a text whose recorded text is 101 characters are searched, then no row is added; given a typed text of 98 characters, at most 8 different lower-case words of 2 to 40 letters separated by single spaces and holding three "æ" (so its recorded text is 101 characters), then no row is added either.
+- [ ] Given counts on, when an administrator searches, or a visitor opens page 2 of a search, then no count changes.
+- [ ] Given 500 different texts recorded today, when a new text is searched, then no row is added; when one of the 500 is searched, then its count rises by 1.
+- [ ] Given any recorded row, then the table has no column holding an IP address, a user, a cookie or a time of day.
+- [ ] Given "Clear counts" is confirmed, then the table is empty and the tab shows "No searches counted yet."
+
+**F6 Screen and status.** Code: `Admin\Screen` (CORE C3), `Status`, `Rest`. Settings → Site Search, one screen, rendered by the server. CORE C3 gives the shell and the header but no action buttons or progress polling, so the plugin ships one small script of its own, `assets/admin.js`, loaded only on our screen. It uses WordPress's own `wp-api-fetch` and no other library, calls the REST routes (§9) for the buttons and "Test a search", refreshes the header from `GET /status` every 5 seconds while a build or `IndexJob` runs (and not otherwise), and writes progress to an `aria-live="polite"` region. Without JavaScript the screen still shows the header and the counts, and the Settings tab saves through an ordinary form post.
+
+- **Status header** (`Status`), above the tabs: the first matching line, top to bottom.
+
+| Colour | Condition | Text | Cleared when |
+| --- | --- | --- | --- |
+| red | one of our tables is missing and could not be created | "The plugin's tables could not be created: <database error>. WordPress's own search is in use." | creation succeeds (tried on each visit to our screen; if an index table or the queue had to be created while the state was `ready`, the state becomes `stopped` with `stopped_by` `table_missing`, because the index is no longer whole; creating `log` changes nothing else) |
+| red | state `stopped`, `stopped_by` `table_missing` | "One of the plugin's tables was missing, so WordPress's own search is in use. Build the index again to restore it." with "Build index" | a build starts |
+| red | state `stopped`, `stopped_by` `search_failed` | "Searches stopped after 5 database errors in a row: <last_error>. WordPress's own search is in use." with "Build index" | a build starts |
+| red | state `stopped`, `stopped_by` `build_failed` | "The index could not be built: <last_error>. WordPress's own search is in use." with "Build index" | a build starts |
+| amber | state `stopped`, `stopped_by` `cancel` | "The index is not built, so WordPress's own search is in use." with "Build index" | a build starts |
+| amber | state `building`, and the build has stalled (F1: the lock's heartbeat, or `build_requested_at` when no lock is held, more than 10 minutes old) | "The build has not moved for <minutes> minutes. Background tasks may not be running on this site, or the last batch stopped without finishing. WordPress's own search is in use." with "Build index" and "Cancel" | the build moves again, ends, or is cancelled |
+| amber | state `building` | "Building the index: <build_done> of <build_total> posts. WordPress's own search is in use until it finishes." with "Cancel" | the build ends |
+| amber | state `ready`, and the last 3 update batches failed | "Changed posts are not reaching the index: <error>." with "Update now" | a batch succeeds |
+| amber | state `ready`, and the oldest queue row is more than 60 minutes old | "<n> changed posts have been waiting over an hour. Background tasks may not be running on this site." with "Update now" | the oldest row is newer |
+| amber | state `ready`, and `docs` is at the cap | "The index holds the 50,000 newest posts. Older posts can't be found by search." with the fix (the `perfsearch_max_posts` filter) | `docs` is under the cap |
+| amber | state `ready`, and `search_failures` is above 0 | "<n> searches failed and were answered by WordPress's own search: <last_error>." | a handled search succeeds |
+| amber | `log_missing` is set | "The search counts table was missing, so counting paused. It has been created again; earlier counts are lost. Search was not affected." | shown once: the visit to our screen that creates the table again clears `log_missing` after drawing this line (the event log keeps the failure) |
+| amber | `terms_full` is set | "The dictionary is full at 500,000 words, so new words are not being added." with the fix (the `perfsearch_max_terms` filter, then "Build index") | a build finishes under the cap |
+| amber | state `ready`, and the indexed post types differ from the stored `types` | "The content types to search have changed. The index is rebuilt overnight; press Build index to do it now." | a build starts |
+| green | state `ready` | "Search is on. <n> posts indexed. Last updated <time>." <time> is the later of `built_at` and `last_indexed_at`, shown in the site's time zone and date and time formats (`wp_date()`) | — |
+
+`last_indexed_at` is set when an `IndexJob` batch succeeds. The header is drawn by the server when the screen loads and refreshed from `GET /status` (below).
+
+- **Overview tab:** the counts (posts indexed, words in the dictionary, posts waiting in the queue); the size of the index (rows and megabytes of each of the four index tables, from the database's own table statistics); "Build index" (with the note "WordPress's own search is used until it finishes"), "Update now" (works the queue), "Cancel" during a build; the offer to switch on search counts (F5) until it is accepted or dismissed; and **Test a search**.
+- **Test a search:** a field and a button. It shows, for the typed text: the words used and the common words dropped; for each word, the dictionary words it matched and how (whole word, partial word, swapped letters, one typo, two typos) with their `doc_count`; whether the results are *all words* or *any word*; the total; and the first 20 results with title, post type, score (3 decimals), `matched` and `whole`. It is never counted in F5. When the state is not `ready`: "The index isn't ready, so there is nothing to test yet." When the text has no word: "Type at least one word of two letters or more."
+- **Searches tab:** F5.
+- **Settings tab** (the only settings; design-guidance 13): "Search in", one tick box per post type that is viewable and not excluded from search, `attachment` left out, all ticked by default; "Count what visitors search for" (off); "Keep settings and search counts when the plugin is deleted" (off). Saving a changed "Search in" starts a build, after a confirmation that says so (during a build, it restarts the build, F1). What is stored: null when every eligible type is ticked; otherwise the ticked slugs. Saving is refused, with the field marked, when no type is ticked ("Choose at least one content type to search."; 400 `perfsearch_no_types`), when more than 30 are ticked but not all ("Choose up to 30 content types, or all of them."; 400 `perfsearch_too_many_types`), or when a slug is not an eligible type (400 `perfsearch_bad_type`).
+- **Foot of the screen, every tab:** Copy diagnostics (CORE C8), also in Site Health → Info: the index state, the counters, the size of each table, the queue length and its oldest row's age, the settings, the caps in force, the last error. Never a search text or a word from the dictionary.
+
+- [ ] Given each line of the status-header table, then the header shows that colour and text, and the higher line wins when two apply.
+- [ ] Given "Test a search" with "sourdouhg" on the lab fixture, then it shows the word `sourdouhg` matched `sourdough` as "swapped letters" with `doc_count` 2, the mode "all words", a total of 2, and post 1 then page 3.
+- [ ] Given "Search in" is saved with "Pages" unticked and the build has finished, then "sourdough" finds post 1 only, and `docs` has 10 rows.
+- [ ] Given "Search in" saved with no type ticked, then it is refused with "Choose at least one content type to search.", the stored setting is unchanged, and no build starts.
+- [ ] Given the state `ready` and `search_failures` 2, then the header is amber with "2 searches failed and were answered by WordPress's own search: <error>."
+- [ ] Given a subscriber or a logged-out request, then the screen and every REST route answer 403 or 401.
+- [ ] Given a fresh activation, then no notice appears on any admin screen, the admin menu has exactly one new entry (Settings → Site Search), and no outbound request was made (the declared cron loopback of §13 excepted).
+- [ ] Given keyboard-only use and a screen reader (axe-core: no serious or critical violations) on each tab, then every control is reachable and labelled, and the build's progress is announced.
+
+**F7 WP-CLI.** Code: `Cli`. A person at the shell counts as the owner. Commands that index take the same lock as the jobs.
+
+- `wp performant-search status [--format=table|json]`: fields `state`, `posts`, `words`, `queue`, `oldest_queued`, `built_at`, `last_error`, `counts` (on or off), `size_mb`.
+- `wp performant-search build`: asks for a build (F1), takes our job lock and runs the build's batches to the end in the CLI process, with a progress bar, heartbeating the lock each batch. While a build runs it exits 1, unless that build has stalled (F1). While `IndexJob` or `CleanupJob` holds the lock, that job ends before its next batch; if the lock is not free after 60 seconds, the command hands the build to CORE C5 and exits 1 with "Another job of ours is still running; the build will continue in the background". Before each batch it re-reads the state: after "Cancel" on our screen it stops and exits 1 with "The build was cancelled"; after a newer build request it stops and exits 1 with "A newer build replaced this one". If the process is killed, the lock expires after 5 minutes and the header shows the stalled line after 10 (F1).
+- `wp performant-search update`: takes our job lock and works the queue to the end. While another holder has the lock it exits 1 with "Another job of ours is running"; while the state is `building` or `stopped` it exits 1 with "The index isn't ready".
+- `wp performant-search search <text> [--limit=<n>] [--format=table|json|csv|ids]` (`--limit` 1 to 500, default 20): columns `rank`, `id`, `type`, `score`, `matched`, `whole`, `title`. Never counted in F5.
+- Exit codes: 0 when the command finished (`search` with no result included); 1 when it stopped on an error (a database error, a missing table, a build already running, the lock not free after 60 seconds for `build`, a build cancelled or replaced while `build` ran, any job of ours running for `update`, `search` while the state is not `ready`, a failed search); 2 for a value we check and refuse (`--limit` out of range, an unknown `--format`, a text with no word); WP-CLI's own argument errors exit 1 before our code runs.
+
+- [ ] Given the lab fixture, when `wp performant-search build` then `wp performant-search search sourdough --format=ids` run, then the output is the IDs of post 1 and page 3, in that order, and both exit 0.
+- [ ] Given `wp performant-search search sourdough --limit=0`, then it exits 2; given the state `building`, then `search` exits 1 with "The index isn't ready".
+- [ ] Given a build running in the background, when `wp performant-search build` is run, then it exits 1 with "A build is already running".
+- [ ] Given `wp performant-search build` running, when "Cancel" is pressed on our screen, then the command stops before its next batch, exits 1 with "The build was cancelled", the lock is free, and the state is `stopped` with `stopped_by` `cancel`.
+
+## 9. Design
+
+- **Components** (19, one job each; CORE excluded): `Tokenizer` (text to words), `Extractor` (a post to its four field texts; the searchable-post rule), `Indexer` (index or remove one post), `Tables` (table names, creation, emptying, sizes, the missing-table check), `State` (read and write `perfsearch_state`), `Watcher` (the hooks that note changed posts and terms, and the shutdown write), `Queue` (the queue table), `Jobs` (the job definitions on CORE C5: `BuildJob`, `IndexJob`, `CleanupJob`; and our job lock, `Jobs\Lock`), `Dictionary` (look-ups in `terms` and `trigrams`), `Typos` (distance, swaps and trigrams, as pure functions), `Ranker` (the ranking statement and the order), `Searcher` (steps 1 to 5 of F4; one result object, or a failure, for the hook, the test and the CLI), `QueryHook` (the handled-search rule, the query changes and the failure path), `SearchLog` (record, read, clear), `Admin\Screen` (the three tabs and `assets/admin.js`), `Rest` (the routes), `Status` (header, Site Health, diagnostics content), `Cli`, `Lifecycle` (activation, migrations, uninstall, privacy text).
+- **CORE:** C1, C2, C3, C4, C5, C6, C8, C12, C13. C7 (safe HTTP) is not used: the plugin makes no HTTP request. How CORE reaches this repo is settled when the repo is created. There is no third-party library. The only script of ours is `assets/admin.js`, on our screen only (F6), at most 5 KB gzipped, using WordPress's own `wp-api-fetch`.
+- **Why WordPress still runs the query.** We give WordPress the list of matching IDs and let it do the rest. That keeps every rule WordPress and other plugins apply to a query, and it means the theme needs no change.
+- **Data.**
+
+| Setting / stored data | Where stored | Default | Removed on uninstall? |
+| --- | --- | --- | --- |
+| Settings: `post_types` (null for "every eligible type", or up to 30 slugs, F6), `log` (on or off), `log_offer_dismissed` | option `perfsearch_settings` (autoload on; one array). A deliberate exception to STANDARDS §4.3 and CORE C2's default: it is read on every search request and every post save, which is what keeps a search to the one database read of F3 and a save to the one statement of §10; it stays small (§10's autoload budget) | null, off, false | yes unless "Keep" |
+| Schema version | option `perfsearch_db_version` (autoload on; CORE C12) | set on activation | yes |
+| Run state: `index`, `stopped_by` (§8), `docs`, `total_len`, `terms`, `terms_full`, `types`, `skip_terms` (the default-category term IDs left out, F1), `tokenizer` (the version of the F1 rules the index was built with), `build_id`, `build_requested_at`, `build_cursor`, `build_total`, `build_done`, `walk_ended_at`, `built_at`, `last_indexed_at`, `last_error` (text and time), `failed_batches` (jobs), `search_failures`, `search_logged_at` and `log_missing` (F3). Written only as §8 "Writing the state" says | option `perfsearch_state` (autoload off) | empty | yes |
+| Keep on uninstall | option `perfsearch_keep_data` (autoload off) | off | yes |
+| Our job lock: holder, token, heartbeat (F1) | option `perfsearch_lock` (autoload off), present only while a job of ours holds it | absent | yes; deactivation deletes it too |
+| The dictionary | table `{prefix}perfsearch_terms`, cap 500,000 rows | empty | yes, always |
+| Trigrams | table `{prefix}perfsearch_trigrams`: one row per trigram of each dictionary word of 4 characters or more, so at most 40 per word | empty | yes, always |
+| Postings | table `{prefix}perfsearch_postings`: at most 3,000 rows per indexed post | empty | yes, always |
+| Indexed posts | table `{prefix}perfsearch_docs`, cap 50,000 rows | empty | yes, always |
+| The queue | table `{prefix}perfsearch_queue`: one row per waiting post or term; above 20,000 rows it is replaced by a build | empty | yes, always |
+| Search counts | table `{prefix}perfsearch_log`: today and the 89 days before it, 500 texts a day, so at most 45,000 rows after the daily clean-up and 45,500 before it (F5) | empty | yes unless "Keep" |
+| Job progress | CORE C5 | none | yes |
+| Event log | CORE C6, 30 days, cap 1,000 | empty | yes unless "Keep" |
+
+Tables (all InnoDB by the database's default; text columns `utf8mb4`):
+- `terms`: `term_id` INT UNSIGNED auto-increment, primary key; `term` VARCHAR(40) with the binary collation `utf8mb4_bin`, unique; `len` TINYINT UNSIGNED (characters); `doc_count` INT UNSIGNED. The unique index serves whole-word and partial-word look-ups.
+- `trigrams`: `gram` CHAR(3) `utf8mb4_bin`; `term_id` INT UNSIGNED; primary key (`gram`, `term_id`).
+- `postings`: `term_id` INT UNSIGNED; `post_id` BIGINT UNSIGNED; `tf_title`, `tf_excerpt`, `tf_terms` TINYINT UNSIGNED; `tf_content` SMALLINT UNSIGNED; primary key (`term_id`, `post_id`) for ranking; index (`post_id`) for re-indexing and removal.
+- `docs`: `post_id` BIGINT UNSIGNED, primary key (also gives the lowest and highest ID for the cap); `post_type` VARCHAR(20) (WordPress's own limit for a post type's name), so the ranking statement keeps only the types asked for (F3, F4); `len` INT UNSIGNED; `indexed` DATETIME (UTC).
+- `queue`: `kind` TINYINT UNSIGNED (1 a post, 2 a term, where `object_id` is the term-taxonomy ID); `object_id` BIGINT UNSIGNED; `cursor_id` BIGINT UNSIGNED, default 0; `queued` DATETIME (UTC); primary key (`kind`, `object_id`); index (`queued`) for "oldest first" and the header's age check.
+- `log`: `day` DATE (UTC); `query_hash` CHAR(32) (MD5 of `query`); `query` VARCHAR(100); `searches`, `zero` INT UNSIGNED; primary key (`day`, `query_hash`), which serves the day-range reads and the 90-day delete.
+
+The queries a handled search runs on our tables, in order, at most one of each: read `perfsearch_state`; whole words and swapped-letter variants in `terms`; partial words in `terms`; typo candidates in `trigrams` joined to `terms`; the ranking statement; the count in `log` (only when counts are on). A *failed* search (F3) adds at most three more: the `Tables::missing()` check, one write of `perfsearch_state`, and the event-log entry (at most one an hour); a successful search after failures adds the one write that resets `search_failures`.
+
+- **REST**, under `performant-search/v1`. Every route needs `manage_options` and the REST nonce; there is no public route. Errors use CORE C4's shape.
+
+| Method and path | Who | Does | Refuses with |
+| --- | --- | --- | --- |
+| `GET /status` | admin | the state, counters, build progress and the status header | — |
+| `POST /build` | admin | asks for a build (F1); a running `IndexJob` or `CleanupJob` ends before its next batch, and the build's first batch empties the index | 409 `perfsearch_busy` when a build is running and has not stalled (F1) |
+| `POST /update` | admin | starts `IndexJob` | 409 `perfsearch_busy` when a build is running; 200 when the queue is empty or `IndexJob` is already running |
+| `POST /jobs/cancel` | admin | sets `stopped`/`cancel`; the build, in the background or the CLI, stops before its next batch (F1) | 200 even when none runs |
+| `GET /test?q=` | admin | F6's "Test a search" | 400 `perfsearch_no_words`; 409 `perfsearch_not_ready`; 500 `perfsearch_search_failed` with the database error (F4) |
+| `POST /settings` | admin | the Settings tab and the counts offer; a changed "Search in" starts (or restarts) a build | 400 with the field: `perfsearch_no_types`, `perfsearch_too_many_types`, `perfsearch_bad_type` (F6) |
+| `POST /log/clear` | admin | empties the counts table | — |
+
+- **Hooks for developers** (public API, STANDARDS N7). Filters: `perfsearch_capability`; `perfsearch_max_posts`, `perfsearch_max_terms`, `perfsearch_max_results`, `perfsearch_log_daily_cap`; `perfsearch_index_post( bool $index, WP_Post $post )` (may refuse a searchable post, never admit one that is not); `perfsearch_post_fields( array $fields, WP_Post $post )` (the four strings; this is how a custom field's text, or nothing at all for a field, gets into the index); `perfsearch_handle_query( bool $handle, WP_Query $query )`; `perfsearch_results( int[] $ids, string $query )`. Action: `perfsearch_index_built( int $posts )`.
+- **Admin UI.** One submenu, Settings → Site Search (STANDARDS N2). No dashboard widget, no admin-bar item, no notice outside our screen, no column on the Posts screen.
+- **Component → flows map.**
+
+| Component (path) | Flows (§8) | Roles |
+| --- | --- | --- |
+| `src/Tokenizer.php`, `src/Extractor.php`, `src/Indexer.php` | F1, F2, F4 | administrator, editor (saving a post) |
+| `src/Tables.php`, `src/State.php` | F1, F6, §14 | administrator |
+| `src/Watcher.php`, `src/Queue.php` | F2 | editor, author (saving, trashing, deleting posts and terms) |
+| `src/Jobs/*` | F1, F2 | administrator |
+| `src/Dictionary.php`, `src/Typos.php`, `src/Ranker.php`, `src/Searcher.php` | F4, F3, F6 (Test a search), F7 | logged-out visitor, administrator |
+| `src/QueryHook.php` | F3, F5 | logged-out visitor, subscriber, administrator |
+| `src/SearchLog.php` | F5 | logged-out visitor, administrator |
+| `src/Admin/Screen.php`, `assets/admin.js`, `src/Status.php` | F6, F5, F1, F3 (the failure lines) | administrator, subscriber (refused) |
+| `src/Rest.php` | F1, F2, F5, F6 | administrator, subscriber and logged-out (refused) |
+| `src/Cli.php` | F7 | shell user |
+| `src/Lifecycle.php` | §14 | administrator, network administrator |
+
+## 10. Performance budget
+
+| Context | Budget | How measured |
+| --- | --- | --- |
+| Front-end page that is not a search (active vs inactive) | +0 queries, and no script, style or markup of ours (PR gate); time judged nightly | QUALITY.md §5, and the org pain suite's front-end check |
+| A handled search (the request where the product does its job) | at most 6 queries on our tables, 5 with counts off; WordPress's own query runs with `post__in` and no `LIKE`; no script, style or markup of ours (PR gate, small fixture). Nightly on the large fixture (10,000 posts, 2,000 products): our part, from the typed text to the list of IDs, under 100 ms at the median of 50 runs of five fixed searches (one word, three words, a typo, a partial word, a common word); the page's total time is recorded beside the same page with the plugin inactive, as a trend | a test on that request with the perf mu-plugin's per-caller query count; the nightly harness |
+| A search while the state is not `ready` | 1 query of ours (the state read) | the same test |
+| A failed search (F3) | at most 8 queries of ours: the up to 5 that ran before the failure, `Tables::missing()`, one state write and at most one event-log entry an hour (judged from the state's `search_logged_at`, already read); WordPress's own search then runs as without the plugin | `QueryHookTest` with the lab's failing statement |
+| Saving a post | 1 statement of ours, the queue insert at shutdown; no indexing, no HTTP request; starting the job is CORE C5's own cost | a test on the save request |
+| Indexing one post (a re-index of a post with 300 different words, none new to the dictionary) | at most 12 statements of ours, the transaction's two included | `IndexerTest` with the query count |
+| `BuildJob`, `IndexJob` | 100 posts or 20 seconds a batch; `CleanupJob` 1,000 count rows or 500 words a batch | job runner test |
+| The index's size | rows and megabytes of each table on the large fixture, recorded nightly and before a release; the caps of §9 hold | the nightly run reads the table statistics |
+| Our screen | 12 queries of ours or fewer on any tab; `assets/admin.js` at most 5 KB gzipped; under 300 ms (nightly) | large fixture; the build's asset-size check |
+| Autoloaded options | the two autoloaded values together under 1,500 bytes with 30 post types listed | autoload test (STANDARDS §4.3) |
+
+## 11. Compatibility
+
+- Versions: the `PRODUCTION_PROFILE.md` floors and matrix.
+- **Themes:** the results page is tested on the newest default block theme of the matrix's WordPress (its search template shows the main query through a Query Loop block) and on Twenty Twenty-One, a classic theme (`search.php`). We ship no template, so a theme's or a builder's own search-results template is used as it is.
+- Runs alongside the factory conflict set. With Elementor active, the theme's results page still lists our results. With LiteSpeed Cache's page cache on, a cached results page is as fresh as the cache allows; we do nothing to it. A second plugin that also replaces the site's search (Relevanssi, Ivory Search) would act on the same query: the readme says to run one of them.
+- **WooCommerce:** products are indexed as content (name, short description, description, product categories and tags; not attributes, whose `pa_` taxonomies the `terms` field skips, F1), simple and variable alike; variations are not separate results. Products hidden from search are left out (F1). A product search (`post_type=product`) is a handled search and keeps WooCommerce's own ordering choices and its classic or block results template (F3). SKU and attribute search are later. The plugin reads no orders and adds nothing to the cart or checkout, so HPOS and the cart and checkout blocks are unaffected; CORE C1 declares compatibility with both when WooCommerce is active. Settings stay under `manage_options`: they are site settings, not store data.
+- Multisite: supported, each site with its own tables, settings and index. A new site gets its tables and a build on `wp_initialize_site`, and loses them on `wp_uninitialize_site`. For a site that existed before network activation, `Lifecycle` creates the tables and starts the build the first time our screen is opened or a WP-CLI command of ours runs there; until then `perfsearch_db_version` is not set there, so `Watcher`, `QueryHook` and the jobs do nothing on that site (F2) and WordPress's own search answers.
+- Multilingual plugins, membership plugins and bbPress: not tested in v0.1 (§4). Text in languages written without spaces is found poorly (§7).
+- Editors: nothing in the block or classic editor. No block, shortcode or widget in v0.1; WordPress's own Search block and search form are used as they are.
+
+## 12. Tests that prove it
+
+**The site-search lab.** No network is needed, and the outbound-request logger asserts that none is used. A dev-only mu-plugin registers two post types (`lab_recipe`, viewable and searchable; `lab_note`, viewable with `exclude_from_search` true), and, to force database errors, can drop one of our tables or make every statement of ours that matches a given pattern fail (for example the ranking statement, inserts into `postings`, or the counts statement) until it is told to stop; it can also end a job's request with a fatal error after a given number of batches, and move the time our code reads forward (for the lock's 5 minutes and the stall's 10). The product fixture `tests/fixtures/search` first deletes every post, page and attachment the site already has (a fresh WordPress's "Hello world!" and "Sample Page" included), then creates the posts below in this order, so their IDs rise with the row number, and the criteria name them by that number ("post 1", "page 3"); each post has only the default category; every content ends with the sentence "More on the blog." WooCommerce cases run on a separate test site, never mixed with the search fixture's counts: the factory small fixture's products plus one "Bread knife" product and one hidden product. The large runs use the factory large fixture.
+
+| # | Type | Title | Content (before the closing sentence) | Tag |
+| --- | --- | --- | --- | --- |
+| 1 | post | Sourdough bread for beginners | A slow recipe for sourdough bread with flour, water and salt. | Baking |
+| 2 | post | Banana bread | A quick recipe with ripe bananas. | Baking |
+| 3 | page | About the bakery | We bake sourdough every morning. | |
+| 4 | post | Gardening in spring | Plant tomatoes after the last frost. | |
+| 5 | post | Tomato soup | A recipe for soup, with bread on the side. | |
+| 6 | post | Winter soup | Carrots, leeks and potatoes. | |
+| 7 | page | Contact | Call the bakery or write to us. | |
+| 8 | post | Café opening hours | The café opens at eight. | |
+| 9 | post | Compost for beginners | Leaves, peelings and patience. | |
+| 10 | post | Autumn planting | Garlic and onions go in before winter. | |
+| 11 | `lab_recipe` | Flatbread | Flour, water, salt and a hot pan. | |
+| 12 | post | Newsletter | Every month, news from the bakery and the garden. | |
+| 13 | post, draft | Secret sourdough starter | Feed the starter daily. | |
+| 14 | post, with a password | Sourdough for members | Members only. | |
+| 15 | post, private | Sourdough staff rota | Who bakes when. | |
+| 16 | `lab_note` | Sourdough notes | Notes. | |
+| 17 | post, in the trash | Old sourdough post | Gone. | |
+
+| Pain # / flow # | Test (type, file) | Passes when |
+| --- | --- | --- |
+| P1, Must never 2 | PHPUnit `QueryHookTest`; Playwright `results.spec`; large fixture nightly | no `LIKE` on the posts table and at most 6 queries of ours in a handled search; the §10 times |
+| P2 | Playwright `settings.spec`, `fresh-install.spec`; the org pain suite | "Search in" works with no licence code in the build; nothing asks for an account, a key or a card |
+| P3, F4 | PHPUnit `TyposTest`, `DictionaryTest`, `RankerTest`, `SearcherTest` | every F4 criterion; the distance, swaps and trigram functions on fixed inputs |
+| P4, Must never 7 | PHPUnit `IndexerTest`; large fixture nightly | the caps hold (3,000 words a post, the post and word caps by filter); sizes are recorded |
+| P5, F6 | Playwright `screen.spec`, `a11y.spec`; PHPUnit `StatusTest` | every line of the status-header table; "Test a search" explains a typo match; axe-core clean |
+| P6, Must never 6, F5 | PHPUnit `SearchLogTest`; Playwright `counts.spec` | every F5 criterion; the table's columns are exactly those of §9 |
+| P7, Must never 3, F3 | Playwright `results.spec` on the block theme and the classic theme | the theme's template draws the results; no markup, script or style of ours in the page |
+| Must never 1 | the org pain suite's `no-outbound.spec`; the outbound logger in every suite | no outbound request on activation, build, search, save, any tab or any CLI command, the declared cron loopback of §13 excepted |
+| Must never 4 | PHPUnit `ExtractorTest`; Playwright `visibility.spec` | posts 13 to 17 and a hidden product are never in the index or in results, for a visitor and for an administrator; the F2 trash and password criteria |
+| F1 lock and stall | PHPUnit `LockTest`, `BuildJobTest`, `CliTest` | the F1 lock, stall and catch-up criteria and the F7 cancel criterion: one winner for a free lock, takeover of an expired one, a killed build resumed, the stalled line, no lost wake-up |
+| State writes | PHPUnit `StateTest` | two writers changing different keys at once both land; a batch-end write after a search set `stopped` leaves it `stopped`; a search failure during `building` leaves it `building` |
+| Must never 5, F3 failure path | PHPUnit `QueryHookTest`, `SearcherTest`; Playwright `failure.spec` | while `building` or `stopped`, no query of ours on the index tables and WordPress answers; every F3 failure criterion: a dropped table and a failing statement each give WordPress's own results, never an empty page or a printed database error; the state, `stopped_by`, `search_failures`, the event log and the header are as stated |
+| Must never 8 | PHPUnit `QueryHookTest` | admin, REST and secondary queries are not handled; the opt-in filter handles one |
+| F1 | PHPUnit `TokenizerTest`, `ExtractorTest`, `IndexerTest`, `BuildJobTest` | every F1 criterion |
+| F2 | PHPUnit `WatcherTest`, `QueueTest`, `IndexJobTest`, `CleanupJobTest` | every F2 criterion; the job on Action Scheduler and on plain WP-Cron |
+| F7 | PHPUnit `CliTest` | the commands' output and exit codes |
+| §11 | Playwright `woocommerce.spec`; the multisite suite | the WooCommerce criteria of F1 and F3; a new site, an older site, and uninstall on a network |
+| §14 | upgrade and uninstall suites (CORE C12, C14) | the leftover scan is empty after uninstall: no table, option or scheduled job |
+
+Edge cases to test, each with its expected result: a search of one character ("a": not handled); a search of only punctuation (not handled); a word of 60 characters (cut to 40 in the index and in the query, so it still matches); a query word with a digit and a typo ("iphone15x": no typo matching, whole and partial words only); a post with an empty title and empty content (indexed with length 0 and no postings, never a result); two posts with identical text (both listed, the higher ID first); a post saved twice in one request (one queue row); a term with 1,200 posts renamed (three passes of 500, 500 and 200 posts, then the term row is gone); a search while `IndexJob` is running (answered from the index as it is); the build cancelled and started again (starts from empty, ends `ready`); a site with 0 searchable posts (state `ready`, every search finds nothing); Cyrillic text ("Привет мир" gives the words `привет`, `мир`, and "привт" finds the post by one typo); a `post__in` set by another plugin (only IDs in both lists are returned).
+
+## 13. Privacy, security and outside connections
+
+- **Outside connections: none.** The plugin makes no HTTP request, loads nothing from another host in any browser, and has no setting that could change that. The readme's "External services" section says "None". Nothing is ever sent to us. No account, no card, no email address asked for.
+- **The one request the tests allow.** CORE C5 runs our jobs on Action Scheduler or WordPress's own cron, which may make WordPress's usual loopback request to the site itself (`wp-cron.php`, or Action Scheduler's own async request) to start a job. That request is WordPress's, goes nowhere but the same site, carries no data of ours, and is declared as an allowed loopback in `no-outbound.spec` (QUALITY §3); any other request fails the test.
+- **What is stored:** the index holds words from published posts that any visitor can already read, on the site's own database. The search counts, when the owner has switched them on, hold what visitors typed (as words) and how often per day: no IP address, user, cookie, session or time of day, so a row cannot be tied to a person and no exporter or eraser is registered. A typed text that looks like an email address or a phone number is not recorded (F5). Rows are deleted after 90 days, and "Clear counts" deletes them at once. `Lifecycle` registers privacy-policy text (CORE C13) that says this, for owners who switch the counts on.
+- **What a failure records.** A failed search or batch (F1 to F3) is recorded in the event log (CORE C6) and as `last_error` with the database's error text only: never the visitor's search text, a user or an address. Database errors can quote the values that failed ("Duplicate entry '…'", "near '…'"), and those values can be a visitor's words, so before the text is stored anywhere every part between single, double or back quotes is replaced by `'…'`, and the text is cut to 300 characters. A quoted table name is lost too, so `Tables::missing()` names a missing table separately, in the event's `object`; the error's own wording ("doesn't exist", "Duplicate entry") stays, so the owner can still see what kind of failure it was. The event log follows C6's 30 days and 1,000 rows, and Copy diagnostics shows the last error (F6).
+- **Content that other plugins hide.** A post that is published and has no password is indexed, even if a membership plugin restricts who may open it. Its title can then appear in results, as it can with WordPress's own search. The readme says so, and the filter `perfsearch_index_post` leaves such posts out.
+- **Security beyond STANDARDS §3:** there is no public route and no front-end input of ours; the typed search text reaches our SQL only as tokenized words through `$wpdb->prepare()`. The typed text is cut to its first 8 words of at most 40 characters before any look-up, so a long or hostile query costs no more than a normal one. "Test a search" and the CLI escape every title they print.
+
+## 14. Install, upgrade, deactivate, uninstall
+
+- **Activate:** creates and verifies the six tables, sets `perfsearch_db_version`, and asks for a build (F1), whose first batch empties the four index tables and the queue (after a deactivation they may be out of date). Makes no request and shows no notice. If a table cannot be created the state is `stopped` with `stopped_by` `table_missing`, and the header's first red line says why.
+- **Upgrade:** versioned, idempotent migrations keyed on `perfsearch_db_version` (CORE C12); v0.1 is the first version. A release that changes the tokenizer or the stored fields raises the `tokenizer` number, and the migration starts a build.
+- **Deactivate:** stops the jobs and deletes `perfsearch_lock`. Keeps every other table and option. WordPress's own search answers again at once.
+- **Uninstall:** drops the six tables and deletes every option and scheduled job. With "Keep settings and search counts" ticked, the settings option, the counts table and the event log stay; the index is always removed, because it is rebuilt from the posts on the next activation.
+- **Multisite:** as §11; uninstall walks the sites 100 at a time.
+
+## 15. Open questions
+
+1. **The index's real size.** Rows and megabytes per table on the large fixture were not measured for this spec. *The developer records them in milestone 1 (in §10) and confirms the caps of §9 against them.*
+2. **WooCommerce's stored value for "hidden from search".** The term `exclude-from-search` in the `product_visibility` taxonomy is taken from a third party's documentation (§16), not from WooCommerce's source. *The developer confirms it in WooCommerce's source before the product criterion of F1 is built.*
+3. **WooCommerce's `orderby` on a product search.** F3 keeps any `orderby` other than empty or `relevance`. What WooCommerce sets on `?s=…&post_type=product` with no sort chosen, and at which `pre_get_posts` priority, was not read. *The developer confirms it in WooCommerce's source before the WooCommerce criterion of F3 is built, and adjusts the priority of 100 if needed.*
+4. **The default block theme used in tests.** *The developer names the newest default block theme shipped with the matrix's "most-common" WordPress in the first results-page issue.*
+
+## 16. Sources
+
+- Relevanssi: https://wordpress.org/plugins/relevanssi/ (version 4.28.10, installs, ratings by star, requirements, free and Premium features, the database-space warning; read 2026-12-19). Last-updated 2026-11-24 from factory `research/performant-site-search.md` (API, 2026-12-06).
+- FiboSearch: https://wordpress.org/plugins/ajax-search-for-woocommerce/ (version 1.35.0, installs, ratings by star, requirements WordPress 6.5 and PHP 7.4, free and Pro features; page copy of 2026-12-19). Last-updated 2026-10-08 in the factory research (API, 2026-12-06); the page copy says "4 days ago".
+- Ivory Search: https://wordpress.org/plugins/add-search-to-menu/ (version 5.5.20, installs, ratings by star, requirements, free and Premium features; read 2026-12-19). Last-updated 2026-10-21 from the factory research.
+- Ajax Search Lite and Advanced Woo Search: figures from the factory research (2026-12-06); their pages were not read again.
+- Low-star review themes and the linked reviews: factory `research/performant-site-search.md` (81 reviews, 2026-12-06).
+- Relevanssi's log contents: https://wordpress.org/support/topic/relevanssi-and-gdpr/ (a thread of May 2018; page copy of 2026-10-28). Whether it still holds today was not checked.
+- BM25, its parameters ("k1 between 1.2 and 2, b = 0.75" without tuning) and the note that the usual idf turns negative for words in more than half the documents: Manning, Raghavan and Schütze, *Introduction to Information Retrieval*, "Okapi BM25: a non-binary model", https://nlp.stanford.edu/IR-book/html/htmledition/okapi-bm25-a-non-binary-model-1.html (page copy of 2026-10-20). Our `idf` is that book's equation 85 with 1 added inside the logarithm, so it is never negative.
+- Finding spelling candidates with a k-gram index and then checking them by edit distance: the same book, "k-gram indexes for spelling correction", https://nlp.stanford.edu/IR-book/html/htmledition/k-gram-indexes-for-spelling-correction-1.html, and "Edit distance", https://nlp.stanford.edu/IR-book/html/htmledition/edit-distance-1.html (read 2026-12-19; stored copies, dates not given).
+- Swapped neighbouring letters as one of the four common single spelling errors: https://en.wikipedia.org/wiki/Damerau%E2%80%93Levenshtein_distance (page copy of 2026-11-02).
+- Word lengths for one and two typos (5 and 9 characters), and treating the first letter more strictly, follow a widely used open-source search engine's documented defaults: https://www.meilisearch.com/docs/capabilities/full_text_search/relevancy/typo_tolerance_settings (read 2026-12-19). Nothing of that product is used.
+- WordPress's own search (a `LIKE` with a wildcard on both sides over title, excerpt and content; the password condition for logged-out visitors): https://developer.wordpress.org/reference/classes/wp_query/parse_search/ (page copy of 2026-12-15).
+- `WP_Query`: `orderby` `post__in`, `has_password`, the `-word` form of `s`, and that `post__in` and `post__not_in` cannot be combined: https://developer.wordpress.org/reference/classes/wp_query/ (page copy of 2026-12-17; the first 100,000 characters of the page).
+- The `posts_search` filter: https://developer.wordpress.org/reference/hooks/posts_search/ (page copy of 2026-12-15).
+- `is_post_type_viewable()`: https://developer.wordpress.org/reference/functions/is_post_type_viewable/ (read 2026-12-19). `exclude_from_search`: https://developer.wordpress.org/reference/functions/register_post_type/ (page copy of 2026-12-19).
+- The Query Loop block's "Default" query type, which relies on the template's query: https://wordpress.org/documentation/article/query-loop-block/ (page copy of 2026-12-16).
+- WooCommerce catalog visibility and its `product_visibility` terms: https://facetwp.com/help-center/using-facetwp-with/woocommerce/using-facetwp-with-stock-status-and-catalog-visibility-settings/ (a third party's help page; read 2026-12-19). See §15.2.
