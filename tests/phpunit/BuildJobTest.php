@@ -1,0 +1,262 @@
+<?php
+/**
+ * Covers BuildJob (SPEC §8 F1 "The build", §12).
+ *
+ * @package Performant\SiteSearch
+ */
+
+namespace Performant\SiteSearch\Tests;
+
+// phpcs:disable WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing
+
+use Performant\SiteSearch\Core\Events;
+use Performant\SiteSearch\Jobs\BuildJob;
+use Performant\SiteSearch\Jobs\Lock;
+use Performant\SiteSearch\State;
+use Performant\SiteSearch\Tables;
+use WP_UnitTestCase;
+
+/**
+ * Tests for the class of the same name.
+ */
+class BuildJobTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		Tables::drop_all();
+		Tables::ensure();
+		$GLOBALS['wpdb']->query( "DELETE FROM {$GLOBALS['wpdb']->posts} WHERE post_type = 'post'" );
+		Lock::clear();
+		Events::clear();
+		delete_option( State::OPTION );
+		update_option( 'perfsearch_db_version', 1 );
+		BuildJob::register();
+	}
+
+	public function tear_down() {
+		remove_all_filters( 'query' );
+		remove_all_filters( 'perfsearch_max_posts' );
+		Lock::clear();
+		Tables::drop_all();
+		$GLOBALS['wpdb']->query( "DELETE FROM {$GLOBALS['wpdb']->posts} WHERE post_type = 'post'" );
+		delete_option( 'perfsearch_db_version' );
+		parent::tear_down();
+	}
+
+	private function posts( int $n ): array {
+		return self::factory()->post->create_many( $n, array( 'post_title' => 'Sourdough bread', 'post_content' => 'Flour water salt.' ) );
+	}
+
+	private function run_job(): void {
+		for ( $i = 0; $i < 20; $i++ ) {
+			if ( ! wp_next_scheduled( 'perfsearch_job_build' ) ) {
+				break;
+			}
+			wp_clear_scheduled_hook( 'perfsearch_job_build' );
+			do_action( 'perfsearch_job_build' );
+		}
+	}
+
+	private function docs(): array {
+		global $wpdb;
+		return array_map( 'intval', $wpdb->get_col( 'SELECT post_id FROM ' . Tables::name( 'docs' ) . ' ORDER BY post_id DESC' ) );
+	}
+
+	/**
+	 * Makes inserts into postings fail: the first one only, or every one.
+	 *
+	 * @param bool $once Only the first.
+	 */
+	private function break_inserts( bool $once ): void {
+		$fail = true;
+		add_filter(
+			'query',
+			function ( $sql ) use ( &$fail, $once ) {
+				if ( $fail && str_starts_with( ltrim( $sql ), 'INSERT' ) && str_contains( $sql, Tables::name( 'postings' ) ) ) {
+					$fail = ! $once;
+					return 'INSERT INTO nonexistent_table_x VALUES (1)';
+				}
+				return $sql;
+			}
+		);
+	}
+
+	private function batch( string $id ): string {
+		$token = Lock::take( 'build' );
+		$out   = BuildJob::batch( $token, $id, microtime( true ) + 20 );
+		Lock::free( $token );
+		return $out;
+	}
+
+	public function test_builds_only_searchable_posts() {
+		$ids = $this->posts( 12 );
+		self::factory()->post->create( array( 'post_status' => 'draft' ) );
+		self::factory()->post->create( array( 'post_password' => 'x' ) );
+		self::factory()->post->create( array( 'post_status' => 'private' ) );
+		self::factory()->post->create( array( 'post_status' => 'trash' ) );
+		$fired = array();
+		add_action(
+			'perfsearch_index_built',
+			function ( $n ) use ( &$fired ) {
+				$fired[] = $n;
+			}
+		);
+
+		BuildJob::request();
+		$this->run_job();
+
+		$state = State::get();
+		$this->assertSame( 'ready', $state['index'] );
+		$this->assertSame( 12, $state['docs'] );
+		$this->assertNotNull( $state['built_at'] );
+		$this->assertCount( 12, $this->docs() );
+		$this->assertSame( array( 12 ), $fired );
+		$this->assertCount( 1, Events::recent( 10, 'event' ) );
+		$this->assertContains( (int) get_option( 'default_category' ), $state['skip_terms'] );
+	}
+
+	public function test_max_posts_keeps_highest_ids() {
+		$ids = $this->posts( 12 );
+		add_filter( 'perfsearch_max_posts', fn() => 10 );
+		BuildJob::request();
+		$this->run_job();
+		rsort( $ids );
+		$this->assertSame( array_slice( $ids, 0, 10 ), $this->docs() );
+	}
+
+	public function test_batches_of_100() {
+		$ids = $this->posts( 250 );
+		rsort( $ids );
+		$id = BuildJob::request();
+		$this->assertSame( 'more', $this->batch( $id ) );
+		$s = State::get();
+		$this->assertSame( array( 100, $ids[99] ), array( $s['build_done'], $s['build_cursor'] ) );
+		$this->assertSame( 'more', $this->batch( $id ) );
+		$s = State::get();
+		$this->assertSame( array( 200, $ids[199] ), array( $s['build_done'], $s['build_cursor'] ) );
+		$this->assertSame( 'more', $this->batch( $id ) );
+		$this->assertSame( 250, State::get()['build_done'] );
+		$this->assertSame( 'done', $this->batch( $id ) );
+		$this->assertSame( 'ready', State::get()['index'] );
+	}
+
+	public function test_one_failed_batch_is_retried() {
+		$this->posts( 3 );
+		$id = BuildJob::request();
+		$this->break_inserts( true );
+		$this->assertSame( 'failed', $this->batch( $id ) );
+		$s = State::get();
+		$this->assertNull( $s['build_cursor'] );
+		$this->assertSame( 0, $s['build_done'] );
+		$this->assertSame( 1, $s['failed_batches'] );
+		$out = $this->batch( $id );
+		$this->assertSame( 'more', $out, wp_json_encode( State::get()['last_error'] ) );
+		$s = State::get();
+		$this->assertSame( 3, $s['build_done'] );
+		$this->assertSame( 0, $s['failed_batches'] );
+		$this->assertCount( 3, $this->docs() );
+	}
+
+	public function test_three_failures_stop_the_build() {
+		$this->posts( 3 );
+		$id = BuildJob::request();
+		$this->break_inserts( false );
+		for ( $i = 0; $i < 3; $i++ ) {
+			$this->assertSame( 'failed', $this->batch( $id ) );
+		}
+		$s = State::get();
+		$this->assertSame( 'stopped', $s['index'] );
+		$this->assertSame( 'build_failed', $s['stopped_by'] );
+		$this->assertNotEmpty( $s['last_error']['text'] );
+		$this->assertCount( 3, Events::recent( 10, 'failure' ) );
+	}
+
+	public function test_missing_table_stops_at_once_and_a_new_request_recovers() {
+		global $wpdb;
+		$this->posts( 150 );
+		$id = BuildJob::request();
+		$this->assertSame( 'more', $this->batch( $id ) );
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'postings' ) );
+		$this->assertSame( 'failed', $this->batch( $id ) );
+		$s = State::get();
+		$this->assertSame( array( 'stopped', 'table_missing' ), array( $s['index'], $s['stopped_by'] ) );
+		$this->assertSame( 'postings', Events::recent( 1, 'failure' )[0]['data']['object'] );
+		BuildJob::request();
+		$this->run_job();
+		$this->assertSame( 'ready', State::get()['index'] );
+	}
+
+	public function test_cancel_and_newer_request_end_the_older_run() {
+		$this->posts( 150 );
+		$id = BuildJob::request();
+		$this->assertSame( 'more', $this->batch( $id ) );
+		State::write( fn() => array( 'index' => 'stopped', 'stopped_by' => 'cancel' ) );
+		$before = $this->docs();
+		$this->assertSame( 'ended', $this->batch( $id ) );
+		$this->assertSame( $before, $this->docs() );
+
+		$old = BuildJob::request();
+		$this->assertSame( 'more', $this->batch( $old ) );
+		BuildJob::request();
+		$this->assertSame( 'ended', $this->batch( $old ) );
+		$this->run_job();
+		$this->assertSame( 'ready', State::get()['index'] );
+		$this->assertCount( 150, $this->docs() );
+	}
+
+	public function test_killed_build_resumes_from_cursor() {
+		$this->posts( 250 );
+		$id    = BuildJob::request();
+		$token = Lock::take( 'build' );
+		$this->assertSame( 'more', BuildJob::batch( $token, $id, microtime( true ) + 20 ) );
+		$old  = array( 'holder' => 'build', 'token' => $token, 'heartbeat' => time() - 360 );
+		$wpdb = $GLOBALS['wpdb'];
+		$wpdb->update( $wpdb->options, array( 'option_value' => maybe_serialize( $old ) ), array( 'option_name' => Lock::OPTION ) );
+		wp_cache_delete( Lock::OPTION, 'options' );
+		$this->run_job();
+		$this->assertSame( 'ready', State::get()['index'] );
+		$this->assertCount( 250, $this->docs() );
+	}
+
+	public function test_fresh_lock_held_by_another_defers() {
+		$this->posts( 2 );
+		BuildJob::request();
+		Lock::take( 'index' );
+		BuildJob::run( microtime( true ) + 20 );
+		$this->assertSame( 0, State::get()['build_done'] );
+		$this->assertNotFalse( wp_next_scheduled( 'perfsearch_job_build' ) );
+	}
+
+	public function test_is_stalled() {
+		$state = array( 'index' => 'building', 'build_requested_at' => time() - 660 );
+		$this->assertTrue( BuildJob::is_stalled( $state, null ) );
+		$state['build_requested_at'] = time() - 540;
+		$this->assertFalse( BuildJob::is_stalled( $state, null ) );
+		$this->assertTrue( BuildJob::is_stalled( $state, array( 'heartbeat' => time() - 660 ) ) );
+	}
+
+	public function test_empty_site_is_ready_in_one_batch() {
+		$id = BuildJob::request();
+		$this->assertSame( 'done', $this->batch( $id ) );
+		$s = State::get();
+		$this->assertSame( array( 'ready', 0 ), array( $s['index'], $s['docs'] ) );
+	}
+
+	public function test_without_db_version_no_query_on_our_tables() {
+		delete_option( 'perfsearch_db_version' );
+		$this->posts( 2 );
+		BuildJob::request();
+		$seen = false;
+		add_filter(
+			'query',
+			function ( $sql ) use ( &$seen ) {
+				$seen = $seen || str_contains( $sql, 'perfsearch_docs' ) || str_contains( $sql, 'perfsearch_terms' );
+				return $sql;
+			}
+		);
+		BuildJob::run( microtime( true ) + 20 );
+		$this->assertFalse( $seen );
+	}
+}

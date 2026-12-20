@@ -190,8 +190,10 @@ final class State {
 		if ( null === $raw ) {
 			$done = add_option( self::OPTION, $next, '', false );
 		} else {
-			$rows = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND BINARY option_value = %s", maybe_serialize( $next ), self::OPTION, $raw ) );
-			$done = is_int( $rows ) && $rows > 0;
+			$value = maybe_serialize( $next );
+			$rows  = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND BINARY option_value = %s", $value, self::OPTION, $raw ) );
+			// An UPDATE that changes nothing reports no rows: a write of what is already stored is still a success.
+			$done = is_int( $rows ) && ( $rows > 0 || $value === $raw );
 		}
 		$wpdb->suppress_errors( $previous );
 		return (bool) $done;

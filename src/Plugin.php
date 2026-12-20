@@ -28,6 +28,8 @@ final class Plugin {
 		}
 		self::$booted = true;
 
+		Jobs\BuildJob::register();
+
 		/**
 		 * Fires once the plugin has booted.
 		 */
