@@ -79,6 +79,10 @@ final class State {
 				return false;
 			}
 			$merged = array_merge( $current, $changes );
+			// Nothing to change: MySQL reports changed rows, so an UPDATE of the same value would look like a lost race.
+			if ( is_string( $raw ) && maybe_serialize( $merged ) === $raw ) {
+				return $merged;
+			}
 			if ( self::swap( $raw, $merged ) ) {
 				wp_cache_delete( self::OPTION, 'options' );
 				wp_cache_delete( 'notoptions', 'options' );
@@ -188,12 +192,18 @@ final class State {
 		}
 		$previous = $wpdb->suppress_errors( true );
 		if ( null === $raw ) {
-			$done = add_option( self::OPTION, $next, '', false );
+			// A plain INSERT: add_option() would overwrite a rival's row (INSERT … ON DUPLICATE KEY UPDATE).
+			$done = $wpdb->insert(
+				$wpdb->options,
+				array(
+					'option_name'  => self::OPTION,
+					'option_value' => maybe_serialize( $next ),
+					'autoload'     => 'off',
+				)
+			);
 		} else {
-			$value = maybe_serialize( $next );
-			$rows  = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND BINARY option_value = %s", $value, self::OPTION, $raw ) );
-			// An UPDATE that changes nothing reports no rows: a write of what is already stored is still a success.
-			$done = is_int( $rows ) && ( $rows > 0 || $value === $raw );
+			$rows = $wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET option_value = %s WHERE option_name = %s AND BINARY option_value = %s", maybe_serialize( $next ), self::OPTION, $raw ) );
+			$done = is_int( $rows ) && $rows > 0;
 		}
 		$wpdb->suppress_errors( $previous );
 		return (bool) $done;

@@ -28,7 +28,64 @@ class StateTest extends WP_UnitTestCase {
 		$this->assertSame( 'stopped', State::get()['index'] );
 		State::write( static fn() => array( 'docs' => 1 ) );
 		$autoload = $wpdb->get_var( $wpdb->prepare( "SELECT autoload FROM {$wpdb->options} WHERE option_name = %s", State::OPTION ) );
-		$this->assertContains( $autoload, array( 'no', 'off' ) );
+		$this->assertSame( 'off', $autoload );
+	}
+
+	public function test_a_write_that_changes_nothing_returns_the_array_without_an_update() {
+		State::write( static fn() => array( 'index' => 'stopped' ) );
+		$updates = 0;
+		$count   = static function ( $query ) use ( &$updates ) {
+			if ( false !== stripos( $query, 'UPDATE' ) && false !== strpos( $query, State::OPTION ) ) {
+				++$updates;
+			}
+			return $query;
+		};
+		add_filter( 'query', $count );
+		$calls = 0;
+		$saved = State::write(
+			static function () use ( &$calls ) {
+				++$calls;
+				return array( 'index' => 'stopped' );
+			}
+		);
+		remove_filter( 'query', $count );
+		$this->assertIsArray( $saved );
+		$this->assertSame( 'stopped', $saved['index'] );
+		$this->assertSame( 1, $calls );
+		$this->assertSame( 0, $updates );
+	}
+
+	public function test_writing_the_same_counters_twice_never_conflicts() {
+		$counters = array(
+			'docs'      => 12,
+			'total_len' => 400,
+			'terms'     => 90,
+		);
+		$first    = State::write( static fn() => $counters );
+		$second   = State::write( static fn() => $counters );
+		$this->assertIsArray( $first );
+		$this->assertIsArray( $second );
+		$this->assertSame( 90, State::get()['terms'] );
+	}
+
+	public function test_two_writers_on_a_missing_row_both_land() {
+		global $wpdb;
+		$rival_done = false;
+		$rival      = function ( $query ) use ( &$rival_done, $wpdb ) {
+			if ( ! $rival_done && false !== stripos( $query, 'INSERT' ) && false !== strpos( $query, State::OPTION ) ) {
+				$rival_done = true;
+				$stored     = maybe_serialize( array_merge( State::defaults(), array( 'search_failures' => 1 ) ) );
+				$wpdb->query( $wpdb->prepare( "INSERT INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", State::OPTION, $stored ) );
+			}
+			return $query;
+		};
+		add_filter( 'query', $rival );
+		$saved = State::write( static fn() => array( 'docs' => 7 ) );
+		remove_filter( 'query', $rival );
+		$this->assertTrue( $rival_done );
+		$this->assertIsArray( $saved );
+		$this->assertSame( 1, State::get()['search_failures'] );
+		$this->assertSame( 7, State::get()['docs'] );
 	}
 
 	public function test_a_concurrent_write_to_another_key_survives() {
