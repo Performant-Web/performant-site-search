@@ -24,4 +24,5 @@ Performant Site Search is in development and not yet released.
 * WooCommerce: the plugin declares it works with high-performance order storage and the cart and checkout blocks, and a product search keeps the shopper's sort and otherwise shows our order (SPEC §8 F3, §11).
 * WP-CLI: `wp performant-search search <text>` finds the posts the site's search finds.
 * WP-CLI: `wp performant-search update` works the queue of changed posts to the end.
+* Settings → Site Search: `assets/admin.js` (under 5 KB, our screen only) makes the Build index, Update now and Cancel buttons work, refreshes the header every 5 seconds while an index job runs, and adds "Test a search" (SPEC §8 F6).
 * REST: `performant-search/v1` routes for the settings screen: `GET /status`, `POST /build`, `POST /update`, `POST /jobs/cancel` and `GET /test` ("Test a search"), each needing `manage_options` (filter `perfsearch_capability`) and the REST nonce (SPEC §9, F1, F6).

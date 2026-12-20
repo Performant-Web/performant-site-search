@@ -91,7 +91,7 @@ class ScreenTest extends WP_UnitTestCase {
 	public function test_overview_shows_counts_tables_and_the_green_line() {
 		$html = $this->visit();
 		$this->assertStringContainsString( 'notice-success', $html );
-		$this->assertMatchesRegularExpression( '/Posts indexed<\/th><td>12</', $html );
+		$this->assertMatchesRegularExpression( '/Posts indexed<\/th><td data-perfsearch-count="docs">12</', $html );
 		foreach ( Tables::INDEX as $short ) {
 			$this->assertStringContainsString( Tables::name( $short ), $html );
 		}
@@ -109,6 +109,27 @@ class ScreenTest extends WP_UnitTestCase {
 		$html = $this->visit();
 		$this->assertStringContainsString( 'data-perfsearch-action="cancel"', $html );
 		$this->assertStringContainsString( '<p hidden data-perfsearch-buttons>', $html );
+	}
+
+	public function test_script_loads_on_our_page_only_with_wp_api_fetch() {
+		Screen::enqueue( 'index.php' );
+		Screen::enqueue( 'edit.php' );
+		$this->assertFalse( wp_script_is( 'perfsearch-admin', 'enqueued' ) );
+		Screen::enqueue( 'settings_page_performant-site-search' );
+		$this->assertTrue( wp_script_is( 'perfsearch-admin', 'enqueued' ) );
+		$this->assertContains( 'wp-api-fetch', wp_scripts()->registered['perfsearch-admin']->deps );
+		wp_dequeue_script( 'perfsearch-admin' );
+	}
+
+	public function test_script_is_at_most_5_kb_gzipped() {
+		$script = (string) file_get_contents( dirname( __DIR__, 3 ) . '/assets/admin.js' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$this->assertLessThanOrEqual( 5120, strlen( gzencode( $script, 9 ) ) );
+	}
+
+	public function test_page_has_one_polite_live_region_and_the_test_form() {
+		$html = $this->visit();
+		$this->assertSame( 1, substr_count( $html, 'aria-live="polite"' ) );
+		$this->assertStringContainsString( 'data-perfsearch-test', $html );
 	}
 
 	public function test_unknown_tab_is_the_overview() {

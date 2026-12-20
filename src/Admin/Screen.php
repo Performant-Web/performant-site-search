@@ -38,6 +38,7 @@ final class Screen {
 	 */
 	public static function register(): void {
 		add_action( 'admin_menu', array( self::class, 'menu' ) );
+		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
 	}
 
 	/**
@@ -48,6 +49,18 @@ final class Screen {
 		if ( $hook ) {
 			add_action( 'load-' . $hook, array( self::class, 'visit' ) );
 		}
+	}
+
+	/**
+	 * Loads assets/admin.js on our page only.
+	 *
+	 * @param string $hook The admin page's hook suffix.
+	 */
+	public static function enqueue( $hook ): void {
+		if ( 'settings_page_' . self::SLUG !== $hook ) {
+			return;
+		}
+		wp_enqueue_script( 'perfsearch-admin', plugins_url( 'assets/admin.js', PERFSEARCH_FILE ), array( 'wp-api-fetch' ), PERFSEARCH_VERSION, true );
 	}
 
 	/**
@@ -117,6 +130,7 @@ final class Screen {
 				}
 			);
 		}
+		echo '<div role="status" aria-live="polite" class="screen-reader-text" data-perfsearch-live></div>';
 		Admin::tabs(
 			array(
 				'overview' => __( 'Overview', 'performant-site-search' ),
