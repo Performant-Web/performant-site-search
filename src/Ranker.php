@@ -1,0 +1,136 @@
+<?php
+/**
+ * Ranks posts for dictionary matches with BM25 in one statement (SPEC §8 F4 steps 4 and 5).
+ *
+ * @package Performant\SiteSearch
+ */
+
+namespace Performant\SiteSearch;
+
+use WP_Error;
+
+// Our own tables: names come from Tables::name(), every value goes through prepare(), and nothing is worth caching.
+// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders
+
+/**
+ * Choosing the matches is Searcher's job; this only scores and orders them.
+ */
+final class Ranker {
+
+	const K1 = 1.2;
+	const B  = 0.75;
+
+	/**
+	 * Ranked posts for the matches.
+	 *
+	 * @param array<int, array<int, array<string, mixed>>> $matches    One entry per query word: term_id => weight, whole, doc_count.
+	 * @param string[]                                     $post_types Post types to rank (applied inside the statement, before the cap).
+	 * @param int                                          $n          Indexed posts.
+	 * @param float                                        $avg        Average length of an indexed post.
+	 * @param int                                          $limit      Most rows to return.
+	 * @return array<string, mixed>|WP_Error Mode ('all' or 'any') and rows (id, score, matched, whole).
+	 */
+	public static function rank( array $matches, array $post_types, int $n, float $avg, int $limit ) {
+		$none = array(
+			'mode' => 'any',
+			'rows' => array(),
+		);
+		if ( $n < 1 || $avg <= 0 || $limit < 1 || ! $post_types ) {
+			return $none;
+		}
+		$from = self::words_table( array_values( $matches ), $n );
+		if ( '' === $from ) {
+			return $none;
+		}
+		global $wpdb;
+		$types = implode( ', ', array_fill( 0, count( $post_types ), '%s' ) );
+		$f     = '( 5 * p.tf_title + 2 * p.tf_excerpt + 2 * p.tf_terms + p.tf_content )';
+		$part  = "( m.idf * $f * 2.2e0 ) / ( $f + " . self::K1 . 'e0 * ( ' . ( 1 - self::B ) . 'e0 + ' . self::B . 'e0 * d.len / %s ) )';
+		$sql   = 'SELECT r.post_id, SUM(r.s) AS score, COUNT(*) AS matched, SUM(r.w) AS whole FROM ('
+			. " SELECT p.post_id, m.qi, MAX( m.weight * $part ) AS s, MAX(m.whole) AS w FROM ( $from ) m"
+			. ' JOIN ' . Tables::name( 'postings' ) . ' p ON p.term_id = m.term_id'
+			. ' JOIN ' . Tables::name( 'docs' ) . " d ON d.post_id = p.post_id AND d.post_type IN ( $types )"
+			. ' GROUP BY p.post_id, m.qi ) r GROUP BY r.post_id'
+			. ' ORDER BY matched DESC, whole DESC, score DESC, r.post_id DESC LIMIT %d';
+		$args  = array_merge( array( self::num( $avg ) ), array_values( $post_types ), array( $limit ) );
+
+		$previous = $wpdb->suppress_errors( true );
+		$rows     = $wpdb->get_results( $wpdb->prepare( $sql, ...$args ), ARRAY_A );
+		$error    = $wpdb->last_error;
+		$wpdb->suppress_errors( $previous );
+		if ( '' !== $error || ! is_array( $rows ) ) {
+			return new WP_Error( 'perfsearch_db', $error );
+		}
+		return self::shape( $rows, count( $matches ) );
+	}
+
+	/**
+	 * Keeps the all-words prefix when the best post holds every query word.
+	 *
+	 * @param array<int, array<string, mixed>> $rows  Database rows, ordered.
+	 * @param int                              $words Query words.
+	 * @return array<string, mixed>
+	 */
+	private static function shape( array $rows, int $words ): array {
+		$out = array();
+		foreach ( $rows as $row ) {
+			$out[] = array(
+				'id'      => (int) $row['post_id'],
+				'score'   => (float) $row['score'],
+				'matched' => (int) $row['matched'],
+				'whole'   => (int) $row['whole'],
+			);
+		}
+		$all = $out && $words === $out[0]['matched'];
+		if ( $all ) {
+			$out = array_values(
+				array_filter(
+					$out,
+					static function ( $row ) use ( $words ) {
+						return $words === $row['matched'];
+					}
+				)
+			);
+		}
+		return array(
+			'mode' => $all ? 'all' : 'any',
+			'rows' => $out,
+		);
+	}
+
+	/**
+	 * The derived table of (query word, term, weight, idf, whole) rows, as SQL with values already prepared.
+	 *
+	 * @param array<int, array<int, array<string, mixed>>> $matches Matches per query word, each by term_id.
+	 * @param int                                          $n       Indexed posts.
+	 * @return string Empty when there is nothing to rank.
+	 */
+	private static function words_table( array $matches, int $n ): string {
+		global $wpdb;
+		$selects = array();
+		foreach ( $matches as $qi => $terms ) {
+			foreach ( $terms as $term_id => $m ) {
+				$df        = (int) $m['doc_count'];
+				$idf       = log( 1 + ( $n - $df + 0.5 ) / ( $df + 0.5 ) );
+				$selects[] = $wpdb->prepare(
+					'SELECT %d AS qi, %d AS term_id, %s + 0e0 AS weight, %s + 0e0 AS idf, %d AS whole',
+					$qi,
+					$term_id,
+					self::num( (float) $m['weight'] ),
+					self::num( $idf ),
+					empty( $m['whole'] ) ? 0 : 1
+				);
+			}
+		}
+		return implode( ' UNION ALL ', $selects );
+	}
+
+	/**
+	 * A float as a full-precision SQL number literal, passed as a string and added to a double.
+	 *
+	 * @param float $value The number.
+	 */
+	private static function num( float $value ): string {
+		return sprintf( '%.17e', $value );
+	}
+}

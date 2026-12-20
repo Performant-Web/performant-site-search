@@ -1,0 +1,169 @@
+<?php
+/**
+ * Covers Ranker: BM25 scores, order, all words or any word, types and limit (SPEC §8 F4).
+ *
+ * @package Performant\SiteSearch
+ */
+
+namespace Performant\SiteSearch\Tests;
+
+// phpcs:disable WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing
+
+use Performant\SiteSearch\Extractor;
+use Performant\SiteSearch\Indexer;
+use Performant\SiteSearch\Ranker;
+use Performant\SiteSearch\Tables;
+use WP_Error;
+use WP_UnitTestCase;
+
+/**
+ * Tests for the class of the same name.
+ */
+class RankerTest extends WP_UnitTestCase {
+
+	public function set_up() {
+		parent::set_up();
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+		Tables::drop_all();
+		Tables::ensure();
+	}
+
+	public function tear_down() {
+		Tables::drop_all();
+		parent::tear_down();
+	}
+
+	private function index( string $title, string $content = '', string $type = 'post' ): int {
+		global $wpdb;
+		$post    = self::factory()->post->create_and_get(
+			array( 'post_title' => $title, 'post_content' => $content, 'post_excerpt' => '', 'post_type' => $type )
+		);
+		$indexer = new Indexer( (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'terms' ) ), Extractor::skip_terms() );
+		$indexer->index( $post );
+		return $post->ID;
+	}
+
+	/**
+	 * The match entry for a dictionary word.
+	 *
+	 * @param string $word   The word.
+	 * @param float  $weight Its weight.
+	 * @param bool   $whole  Whether it is the whole word.
+	 */
+	private function match( string $word, float $weight = 1.0, bool $whole = true ): array {
+		global $wpdb;
+		$row = $wpdb->get_row( $wpdb->prepare( 'SELECT term_id, doc_count FROM ' . Tables::name( 'terms' ) . ' WHERE term = %s', $word ), ARRAY_A );
+		return array( (int) $row['term_id'] => array( 'weight' => $weight, 'whole' => $whole, 'doc_count' => (int) $row['doc_count'] ) );
+	}
+
+	private function stats(): array {
+		global $wpdb;
+		$n = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) );
+		$t = (int) $wpdb->get_var( 'SELECT SUM(len) FROM ' . Tables::name( 'docs' ) );
+		return array( $n, $n ? $t / $n : 0.0 );
+	}
+
+	private function rank( array $matches, array $types = array( 'post' ), int $limit = 500 ) {
+		list( $n, $avg ) = $this->stats();
+		return Ranker::rank( $matches, $types, $n, $avg, $limit );
+	}
+
+	private function ids( $result ): array {
+		return array_column( $result['rows'], 'id' );
+	}
+
+	public function test_score_is_bm25() {
+		global $wpdb;
+		$a      = $this->index( 'Winter soup', 'warm bowl' );
+		$b      = $this->index( 'Other', 'a cold winter day with many more words in it' );
+		$match  = $this->match( 'winter' );
+		$result = $this->rank( array( $match ) );
+
+		list( $n, $avg ) = $this->stats();
+
+		$df      = (int) reset( $match )['doc_count'];
+		$idf     = log( 1 + ( $n - $df + 0.5 ) / ( $df + 0.5 ) );
+		$term_id = (int) key( $match );
+		foreach ( $result['rows'] as $row ) {
+			$p   = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM ' . Tables::name( 'postings' ) . ' WHERE term_id = %d AND post_id = %d', $term_id, $row['id'] ), ARRAY_A );
+			$len = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT len FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = %d', $row['id'] ) );
+			$f   = 5 * $p['tf_title'] + 2 * $p['tf_excerpt'] + 2 * $p['tf_terms'] + $p['tf_content'];
+			$exp = $idf * $f * 2.2 / ( $f + 1.2 * ( 0.25 + 0.75 * $len / $avg ) );
+			$this->assertEqualsWithDelta( $exp, $row['score'], 1e-9 );
+		}
+		$this->assertSame( array( $a, $b ), $this->ids( $result ) );
+	}
+
+	public function test_identical_posts_higher_id_first() {
+		$a = $this->index( 'Same words', 'same text' );
+		$b = $this->index( 'Same words', 'same text' );
+		$this->assertSame( array( $b, $a ), $this->ids( $this->rank( array( $this->match( 'same' ) ) ) ) );
+	}
+
+	public function test_all_words_then_any_word() {
+		$both = $this->index( 'Apple pie', 'apple and pear' );
+		$one  = $this->index( 'Apple tart', 'x' );
+		$two  = $this->index( 'Pear tart', 'y' );
+		$r    = $this->rank( array( $this->match( 'apple' ), $this->match( 'pear' ) ) );
+		$this->assertSame( 'all', $r['mode'] );
+		$this->assertSame( array( $both ), $this->ids( $r ) );
+
+		$this->index( 'Unrelated', 'z' );
+		global $wpdb;
+		$wpdb->query( 'DELETE FROM ' . Tables::name( 'postings' ) . ' WHERE post_id = ' . (int) $both );
+		$r = $this->rank( array( $this->match( 'apple' ), $this->match( 'pear' ) ) );
+		$this->assertSame( 'any', $r['mode'] );
+		$this->assertCount( 2, $r['rows'] );
+		$this->assertContains( $one, $this->ids( $r ) );
+		$this->assertContains( $two, $this->ids( $r ) );
+	}
+
+	public function test_whole_before_partial() {
+		$partial = $this->index( 'Bakery', 'bakery' );
+		$whole   = $this->index( 'Bake', 'bake' );
+		$m       = $this->match( 'bake' ) + $this->match( 'bakery', 0.6, false );
+		$r       = $this->rank( array( $m ) );
+		$this->assertSame( array( $whole, $partial ), $this->ids( $r ) );
+		$this->assertSame( array( 1, 0 ), array_column( $r['rows'], 'whole' ) );
+	}
+
+	public function test_post_types_applied_before_limit() {
+		$this->index( 'Flour', 'flour' );
+		$lab = $this->index( 'Flour', 'flour', 'lab_recipe' );
+		$this->index( 'Flour', 'flour' );
+		$r = $this->rank( array( $this->match( 'flour' ) ), array( 'lab_recipe' ), 1 );
+		$this->assertSame( array( $lab ), $this->ids( $r ) );
+	}
+
+	public function test_limit() {
+		for ( $i = 0; $i < 5; $i++ ) {
+			$this->index( 'Soup', 'soup' );
+		}
+		$this->assertCount( 3, $this->rank( array( $this->match( 'soup' ) ), array( 'post' ), 3 )['rows'] );
+	}
+
+	public function test_nothing_to_rank_runs_no_statement() {
+		$this->index( 'Soup', 'soup' );
+		$count = 0;
+		$soup  = $this->match( 'soup' );
+		add_filter(
+			'query',
+			function ( $sql ) use ( &$count ) {
+				++$count;
+				return $sql;
+			}
+		);
+		$this->assertSame( array( 'mode' => 'any', 'rows' => array() ), Ranker::rank( array( array() ), array( 'post' ), 1, 5.0, 10 ) );
+		$this->assertSame( array( 'mode' => 'any', 'rows' => array() ), Ranker::rank( array(), array( 'post' ), 1, 5.0, 10 ) );
+		$this->assertSame( array( 'mode' => 'any', 'rows' => array() ), Ranker::rank( array( $soup ), array( 'post' ), 0, 0.0, 10 ) );
+		$this->assertSame( 0, $count );
+	}
+
+	public function test_failure_is_an_error() {
+		$this->index( 'Soup', 'soup' );
+		$match = $this->match( 'soup' );
+		add_filter( 'query', fn( $sql ) => str_starts_with( $sql, 'SELECT r.post_id' ) ? 'SELECT FROM nowhere' : $sql );
+		$this->assertInstanceOf( WP_Error::class, $this->rank( array( $match ) ) );
+	}
+}
