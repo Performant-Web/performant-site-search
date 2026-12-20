@@ -53,6 +53,9 @@ final class Lock {
 	 * @return bool False when the token is gone: the holder must end at once, without writing anything else.
 	 */
 	public static function heartbeat( string $token ): bool {
+		if ( '' === $token ) {
+			return false;
+		}
 		$raw = self::read_raw();
 		if ( ! is_string( $raw ) || self::decode( $raw )['token'] !== $token ) {
 			return false;
@@ -68,6 +71,9 @@ final class Lock {
 	 * @param string $token The token from take().
 	 */
 	public static function free( string $token ): void {
+		if ( '' === $token ) {
+			return;
+		}
 		$raw = self::read_raw();
 		if ( is_string( $raw ) && self::decode( $raw )['token'] === $token ) {
 			self::delete_row( $raw );
@@ -108,7 +114,8 @@ final class Lock {
 
 	/**
 	 * Inserts a lock where no row exists. A plain INSERT fails on the unique option_name key, so two takers
-	 * can't both win. add_option() is not used: since WordPress 7.2 it upserts, and could overwrite a rival's lock.
+	 * can't both win. add_option() is not used: it runs INSERT ... ON DUPLICATE KEY UPDATE, so it upserts and
+	 * could overwrite a rival's lock.
 	 *
 	 * @param array<string, mixed> $lock The lock to store.
 	 * @return bool
