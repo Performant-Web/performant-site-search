@@ -217,13 +217,12 @@ final class Jobs {
 	 * @param string $message Error text.
 	 */
 	private static function record_error( string $name, string $message ): void {
-		Events::failure( 'job', $message, array( 'object' => $name ) );
-		$last = Events::recent( 1, 'failure' );
+		$text = Events::failure( 'job', $message, array( 'object' => $name ) );
 		self::remember(
 			$name,
 			'last_error',
 			array(
-				'text' => $last ? (string) $last[0]['message'] : '',
+				'text' => $text,
 				'time' => time(),
 			)
 		);

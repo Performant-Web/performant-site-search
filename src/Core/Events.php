@@ -36,15 +36,18 @@ final class Events {
 	 * @param string               $source  Where it failed, e.g. "search" or "batch".
 	 * @param string               $message The error text.
 	 * @param array<string, mixed> $context Optional "object" and "fix" strings.
+	 * @return string The redacted message as stored, so a caller need not read the log back.
 	 */
-	public static function failure( string $source, string $message, array $context = array() ): void {
+	public static function failure( string $source, string $message, array $context = array() ): string {
 		$data = array();
 		foreach ( array( 'object', 'fix' ) as $key ) {
 			if ( isset( $context[ $key ] ) && is_string( $context[ $key ] ) ) {
 				$data[ $key ] = $context[ $key ];
 			}
 		}
-		self::add( 'failure', $source, self::redact( $message ), $data );
+		$redacted = self::redact( $message );
+		self::add( 'failure', $source, $redacted, $data );
+		return $redacted;
 	}
 
 	/**
