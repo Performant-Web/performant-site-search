@@ -11,7 +11,106 @@ Better site search: results ranked by relevance and forgiving of typos, run enti
 
 == Description ==
 
-Performant Site Search is in development and not yet released.
+Performant Site Search makes your site's own search page better. Results are ranked by relevance, and a typo, two swapped letters or a partial word still finds the right post. It is a typo tolerant search and a search by relevance that needs no outside service, a relevanssi alternative for sites that want the whole job done on their own server.
+
+**What it does**
+
+* Ranks results by relevance, for block themes and classic themes.
+* Finds posts when a word has a typo, two letters are swapped or only part of a word is typed.
+* Keeps its index in your site's own database and keeps it current in the background. Saving a post only adds it to a queue.
+* Lets WordPress's own search answer until the index is ready, so search never goes blank.
+* Finds WooCommerce products by name, descriptions, categories and tags. Products hidden from search stay hidden.
+* Works for up to 50,000 posts.
+
+**What it does not change**
+
+* Your theme draws the results page. Nothing of ours is loaded on any front-end page, and there is no block, shortcode or widget.
+
+**What is in it**
+
+* Choosing which content types are searched.
+* Search counts (most searched, and searches that found nothing, for 90 days). Off by default.
+* "Test a search", which shows the reason each result matched.
+* WP-CLI: `wp performant-search search`, `wp performant-search update`.
+* Copy diagnostics and Site Health info, which never hold a search text.
+
+No account, no card, no key; nothing is sent anywhere.
+
+**Good to know**
+
+* Languages written without spaces between words, such as Chinese, Japanese and Thai, are found poorly in this version.
+* Run only one plugin that replaces the site's search. If another one (Relevanssi or Ivory Search, for example) is active, both act on the same query.
+* A published post with no password is indexed even if a membership plugin restricts who may open it. See the FAQ.
+
+== Installation ==
+
+1. Install and activate the plugin.
+2. The index builds in the background. Settings → Site Search shows its progress.
+3. There is nothing to set up. WordPress's own search answers until the index is ready.
+
+== Frequently Asked Questions ==
+
+= Does it send anything off my site? =
+
+No. The plugin makes no request to any outside service, loads nothing from another host in any browser, and has no setting that could change that.
+
+= Will it work with my theme? =
+
+Yes, with block themes and classic themes. It ships no template, so your theme's own search results template is used as it is.
+
+= Can I run it with another search plugin? =
+
+Run one plugin that replaces the site's search. A second one, such as Relevanssi or Ivory Search, would act on the same query.
+
+= Does it work with WooCommerce? =
+
+Yes. Products are found by name, descriptions, categories and tags, and products hidden from search stay hidden. Search by SKU and attributes comes later.
+
+= Is content hidden by a membership plugin searchable? =
+
+A published post with no password is indexed, even if a membership plugin restricts who may open it, and its title can appear in results, as it can with WordPress's own search. The `perfsearch_index_post` filter leaves such posts out.
+
+= Which languages work? =
+
+Languages written without spaces between words, such as Chinese, Japanese and Thai, are found poorly in this version.
+
+= What do search counts keep? =
+
+Only when you switch them on: the words visitors typed and how many times per day. No IP address, user, cookie, session or time of day is kept, so a row cannot be tied to a person. A text that looks like an email address or a phone number is not recorded. Rows are deleted after 90 days, and "Clear counts" deletes them at once.
+
+= Why do I see "Background tasks may not be running on this site"? =
+
+The header says: "The build has not moved for <minutes> minutes. Background tasks may not be running on this site, or the last batch stopped without finishing. WordPress's own search is in use." Or: "<n> changed posts have been waiting over an hour. Background tasks may not be running on this site." WP-Cron or Action Scheduler is not running, for example `DISABLE_WP_CRON` is set without a real cron job. "Update now" or `wp performant-search update` works the queue.
+
+= What does "WordPress's own search is in use" mean? =
+
+The index is not ready, so WordPress's own search answers instead of ours. The header gives the reason, for example: "The index is not built, so WordPress's own search is in use." or "One of the plugin's tables was missing, so WordPress's own search is in use. Build the index again to restore it." "Build index" restores it.
+
+= Is there a limit? =
+
+Yes: 50,000 posts and 500,000 words in the dictionary. The filters `perfsearch_max_posts` and `perfsearch_max_terms` change them.
+
+= How do I get help? =
+
+Paste the "Copy diagnostics" block from Settings → Site Search into a support topic. It holds no search text.
+
+= Developer hooks =
+
+* `perfsearch_capability`: the capability needed for our screen and routes.
+* `perfsearch_max_posts`, `perfsearch_max_terms`, `perfsearch_max_results`, `perfsearch_log_daily_cap`: the limits.
+* `perfsearch_index_post( bool $index, WP_Post $post )`: leave a searchable post out of the index.
+* `perfsearch_post_fields( array $fields, WP_Post $post )`: change the text indexed for a post, for example to add a custom field.
+* `perfsearch_handle_query( bool $handle, WP_Query $query )`: opt a query in or out.
+* `perfsearch_results( int[] $ids, string $query )`: change the list of post IDs found.
+* Action `perfsearch_index_built( int $posts )`: runs when a build finishes.
+
+== External services ==
+
+None. This plugin makes no request to any outside service. WordPress's own cron or Action Scheduler may make its usual request to your own site to start a background job; it goes nowhere else and carries no data of ours.
+
+== Privacy ==
+
+The index holds words from published posts that any visitor can already read, in your site's own database. If you switch on search counts, the plugin stores what visitors typed (as words) and how many times per day. It stores no IP address, user, cookie, session or time of day, and nothing is sent anywhere. Rows are deleted after 90 days, and "Clear counts" deletes them at once.
 
 == Changelog ==
 
