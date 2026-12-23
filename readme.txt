@@ -17,6 +17,7 @@ Performant Site Search is in development and not yet released.
 
 = 0.1.0 =
 * In development.
+* Copy diagnostics at the foot of the screen and a Performant Site Search section in Site Health → Info: states and sizes, never a search text (SPEC §8 F6, CORE C8).
 * Settings → Site Search: the status header, the Overview, Searches and Settings tabs, the counts, the index sizes, and a check that creates a missing table on each visit (SPEC §8 F6).
 * Settings: "Search in" (which content types are searched), the search counts switch and keeping data on delete are stored and saved through one path and `POST /settings`; changing "Search in" starts a build (SPEC §8 F6).
 * Settings tab: "Search in", counting searches and keeping data, saved with an ordinary form post; changing "Search in" asks first and then rebuilds. The Overview offers to count searches (SPEC §8 F5, F6).

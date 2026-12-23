@@ -189,6 +189,27 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertLessThanOrEqual( 12, $count );
 	}
 
+	public function test_every_tab_has_the_diagnostics_textarea_within_the_budget() {
+		foreach ( array( 'overview', 'searches', 'settings' ) as $tab ) {
+			$_GET['tab'] = $tab;
+			$count       = 0;
+			remove_all_filters( 'query' );
+			add_filter(
+				'query',
+				static function ( $sql ) use ( &$count ) {
+					if ( false !== strpos( $sql, 'perfsearch' ) ) {
+						++$count;
+					}
+					return $sql;
+				}
+			);
+			$html = $this->visit();
+			$this->assertMatchesRegularExpression( '/<label for="perfsearch-diagnostics"[^>]*>Diagnostics<\/label><textarea id="perfsearch-diagnostics"[^>]* readonly>/', $html, $tab );
+			$this->assertStringContainsString( 'data-perfsearch-action="copy-diagnostics"', $html );
+			$this->assertLessThanOrEqual( 12, $count, $tab );
+		}
+	}
+
 	private function post( array $post ): string {
 		$_POST['_wpnonce']    = wp_create_nonce( 'perfsearch_settings' );
 		$_REQUEST['_wpnonce'] = $_POST['_wpnonce'];

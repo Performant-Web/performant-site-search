@@ -7,6 +7,7 @@
 
 namespace Performant\SiteSearch;
 
+use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Jobs\BuildJob;
 use Performant\SiteSearch\Jobs\Lock;
 
@@ -46,6 +47,89 @@ final class Status {
 			return $row;
 		}
 		return self::green( $state );
+	}
+
+	/**
+	 * The product's lines for Copy diagnostics and Site Health: label to value (SPEC §8 F6). No search text, no counts row, no dictionary word.
+	 *
+	 * @param array<string, array{rows: int, bytes: int}>|null $sizes Tables::sizes() when the caller has read it already.
+	 * @return array<string, string>
+	 */
+	public static function diagnostics( ?array $sizes = null ): array {
+		$state = State::get();
+		$lines = array(
+			'Index state'     => (string) $state['index'] . ( '' !== (string) $state['stopped_by'] ? ' (stopped by ' . $state['stopped_by'] . ')' : '' ),
+			'Posts indexed'   => (string) (int) $state['docs'],
+			'Words'           => (string) (int) $state['terms'],
+			'Total length'    => (string) (int) $state['total_len'],
+			'Built at (UTC)'  => self::utc( $state['built_at'] ),
+			'Last indexed at' => self::utc( $state['last_indexed_at'] ),
+		);
+		$sizes = $sizes ?? Tables::sizes();
+		foreach ( Tables::ALL as $short ) {
+			$lines[ 'Table ' . $short ] = isset( $sizes[ $short ] )
+				? sprintf( '%d rows, %s MB', $sizes[ $short ]['rows'], number_format( $sizes[ $short ]['bytes'] / MB_IN_BYTES, 1, '.', '' ) )
+				: 'missing';
+		}
+		$lines = array_merge( $lines, self::queue_and_settings( $state ) );
+		return $lines;
+	}
+
+	/**
+	 * The queue, settings, caps and flags lines.
+	 *
+	 * @param array<string, mixed> $state The state.
+	 * @return array<string, string>
+	 */
+	private static function queue_and_settings( array $state ): array {
+		$queue    = Queue::stats();
+		$settings = Settings::get();
+		$waiting  = 'unreadable';
+		if ( ! is_wp_error( $queue ) ) {
+			$waiting = sprintf( '%d rows', $queue['count'] );
+			if ( null !== $queue['oldest'] ) {
+				$waiting .= sprintf( ', oldest %d minutes', (int) floor( ( time() - $queue['oldest'] ) / 60 ) );
+			}
+		}
+		return array(
+			'Queue'                => $waiting,
+			'Search in'            => null === $settings['post_types'] ? 'all' : implode( ', ', array_map( 'strval', (array) $settings['post_types'] ) ),
+			'Count searches'       => $settings['log'] ? 'on' : 'off',
+			'Keep data'            => Settings::keep_data() ? 'on' : 'off',
+			'Cap, posts'           => (string) (int) apply_filters( 'perfsearch_max_posts', 50000 ),
+			'Cap, words'           => (string) (int) apply_filters( 'perfsearch_max_terms', 500000 ),
+			'Cap, results'         => (string) (int) apply_filters( 'perfsearch_max_results', 500 ),
+			'Cap, log texts a day' => (string) (int) apply_filters( 'perfsearch_log_daily_cap', 500 ),
+			'Dictionary full'      => $state['terms_full'] ? 'yes' : 'no',
+			'Counts table missing' => $state['log_missing'] ? 'yes' : 'no',
+			'Failed searches'      => (string) (int) $state['search_failures'],
+			'Last error'           => self::last_error( $state ),
+			'Stored types'         => implode( ', ', array_map( 'strval', (array) $state['types'] ) ),
+			'Skipped words'        => (string) count( (array) $state['skip_terms'] ),
+		);
+	}
+
+	/**
+	 * A UTC timestamp as text, "never" when unset.
+	 *
+	 * @param mixed $time Timestamp or null.
+	 */
+	private static function utc( $time ): string {
+		return $time ? gmdate( 'Y-m-d H:i:s', (int) $time ) : 'never';
+	}
+
+	/**
+	 * The stored last error with its time, "none" when there is none.
+	 *
+	 * @param array<string, mixed> $state The state.
+	 */
+	private static function last_error( array $state ): string {
+		$text = self::error_text( $state );
+		if ( '' === $text ) {
+			return 'none';
+		}
+		$time = is_array( $state['last_error'] ) && isset( $state['last_error']['time'] ) ? self::utc( $state['last_error']['time'] ) . ' UTC: ' : '';
+		return $time . $text;
 	}
 
 	/**

@@ -253,4 +253,28 @@ class StatusTest extends WP_UnitTestCase {
 		Status::header();
 		$this->assertLessThanOrEqual( 3, count( $seen ), implode( "\n", $seen ) );
 	}
+
+	public function test_diagnostics_lists_state_sizes_queue_settings_and_caps() {
+		$this->ready(
+			array(
+				'docs'       => 12,
+				'last_error' => State::error( 'boom' ),
+			)
+		);
+		$lines = Status::diagnostics();
+		$this->assertSame( 'ready', $lines['Index state'] );
+		$this->assertSame( '12', $lines['Posts indexed'] );
+		foreach ( Tables::ALL as $short ) {
+			$this->assertArrayHasKey( 'Table ' . $short, $lines );
+		}
+		$this->assertSame( '0 rows', $lines['Queue'] );
+		$this->assertSame( 'all', $lines['Search in'] );
+		$this->assertSame( array( '50000', '500000', '500', '500' ), array( $lines['Cap, posts'], $lines['Cap, words'], $lines['Cap, results'], $lines['Cap, log texts a day'] ) );
+		$this->assertStringContainsString( 'boom', $lines['Last error'] );
+	}
+
+	public function test_diagnostics_marks_a_missing_table() {
+		Tables::drop_all();
+		$this->assertSame( 'missing', Status::diagnostics()['Table postings'] );
+	}
 }
