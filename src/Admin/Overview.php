@@ -19,8 +19,10 @@ final class Overview {
 
 	/**
 	 * Prints the tab.
+	 *
+	 * @param array<string, array{rows: int, bytes: int}> $sizes Tables::sizes(), read by the screen.
 	 */
-	public static function render(): void {
+	public static function render( array $sizes ): void {
 		$state = State::get();
 		$queue = Queue::stats();
 		$wait  = is_wp_error( $queue ) ? '—' : number_format_i18n( $queue['count'] );
@@ -31,7 +33,7 @@ final class Overview {
 		self::row( __( 'Posts waiting', 'performant-site-search' ), $wait, 'queue' );
 		echo '</tbody></table>';
 
-		self::sizes();
+		self::sizes( $sizes );
 		self::offer();
 		self::test_form();
 
@@ -75,9 +77,10 @@ final class Overview {
 
 	/**
 	 * Rows and megabytes of each index table.
+	 *
+	 * @param array<string, array{rows: int, bytes: int}> $sizes Tables::sizes().
 	 */
-	private static function sizes(): void {
-		$sizes = Tables::sizes();
+	private static function sizes( array $sizes ): void {
 		echo '<h2>' . esc_html__( 'Index size', 'performant-site-search' ) . '</h2>';
 		echo '<table class="widefat striped" style="max-width:32em"><thead><tr><th>' . esc_html__( 'Table', 'performant-site-search' ) . '</th><th>' . esc_html__( 'Rows', 'performant-site-search' ) . '</th><th>' . esc_html__( 'Size', 'performant-site-search' ) . '</th></tr></thead><tbody>';
 		foreach ( Tables::INDEX as $short ) {

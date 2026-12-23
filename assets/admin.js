@@ -100,7 +100,30 @@
 
 	var routes = { build: [ 'POST', '/build' ], update: [ 'POST', '/update' ], cancel: [ 'POST', '/jobs/cancel' ] };
 
+	function copyDiagnostics() {
+		var area = document.getElementById( 'perfsearch-diagnostics' );
+		if ( ! area ) {
+			return;
+		}
+		area.select();
+		var done = function () {
+			say( 'Diagnostics copied.' );
+		};
+		var refused = function () {
+			say( 'Select the text and copy it.' );
+		};
+		if ( navigator.clipboard && navigator.clipboard.writeText ) {
+			navigator.clipboard.writeText( area.value ).then( done, refused );
+		} else {
+			refused();
+		}
+	}
+
 	function act( button ) {
+		if ( button.getAttribute( 'data-perfsearch-action' ) === 'copy-diagnostics' ) {
+			copyDiagnostics();
+			return;
+		}
 		var route = routes[ button.getAttribute( 'data-perfsearch-action' ) ];
 		if ( ! route ) {
 			return;

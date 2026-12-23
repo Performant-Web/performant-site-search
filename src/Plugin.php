@@ -34,6 +34,7 @@ final class Plugin {
 		Rest::register();
 		if ( is_admin() ) {
 			Admin\Screen::register();
+			Core\Diagnostics::register();
 		}
 
 		// Sites without tables pay nothing (SPEC F2): the option is autoloaded, so the autoload cache answers and no row is read.

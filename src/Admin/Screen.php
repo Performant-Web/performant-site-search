@@ -8,6 +8,7 @@
 namespace Performant\SiteSearch\Admin;
 
 use Performant\SiteSearch\Core\Admin;
+use Performant\SiteSearch\Core\Diagnostics;
 use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Rest;
@@ -116,10 +117,12 @@ final class Screen {
 	 * Prints the page.
 	 */
 	public static function render(): void {
-		$tab = self::current_tab();
+		$tab   = self::current_tab();
+		$sizes = Tables::sizes();
 		echo '<div class="wrap"><h1>' . esc_html__( 'Site Search', 'performant-site-search' ) . '</h1>';
+		$header = Status::header( self::$create_error );
 		Admin::header(
-			Status::header( self::$create_error ),
+			$header,
 			array(
 				'build'  => __( 'Build index', 'performant-site-search' ),
 				'update' => __( 'Update now', 'performant-site-search' ),
@@ -144,13 +147,27 @@ final class Screen {
 			$tab
 		);
 		if ( 'overview' === $tab ) {
-			Overview::render();
+			Overview::render( $sizes );
 		} elseif ( 'settings' === $tab ) {
 			SettingsTab::render( self::take_result() );
 		} else {
 			echo '<p>' . esc_html__( 'This tab is not ready yet.', 'performant-site-search' ) . '</p>';
 		}
+		self::diagnostics( $header, $sizes );
 		echo '</div>';
+	}
+
+	/**
+	 * The foot of every tab: the diagnostics text to select, and a copy button that assets/admin.js shows.
+	 *
+	 * @param array{colour: string, code: string, text: string, actions: string[]} $header The status line drawn above.
+	 * @param array<string, array{rows: int, bytes: int}>                          $sizes  Tables::sizes().
+	 */
+	private static function diagnostics( array $header, array $sizes ): void {
+		echo '<h2>' . esc_html__( 'Diagnostics', 'performant-site-search' ) . '</h2>';
+		echo '<p><label for="perfsearch-diagnostics" class="screen-reader-text">' . esc_html__( 'Diagnostics', 'performant-site-search' ) . '</label>';
+		echo '<textarea id="perfsearch-diagnostics" class="large-text code" rows="10" readonly>' . esc_textarea( Diagnostics::text( Status::diagnostics( $sizes ), $header ) ) . '</textarea></p>';
+		printf( '<p hidden data-perfsearch-buttons><button type="button" class="button" data-perfsearch-action="copy-diagnostics">%s</button></p>', esc_html__( 'Copy diagnostics', 'performant-site-search' ) );
 	}
 
 	/**
