@@ -26,13 +26,14 @@ final class Overview {
 		$wait  = is_wp_error( $queue ) ? '—' : number_format_i18n( $queue['count'] );
 
 		echo '<table class="widefat striped" style="max-width:32em"><tbody>';
-		self::row( __( 'Posts indexed', 'performant-site-search' ), number_format_i18n( (int) $state['docs'] ) );
-		self::row( __( 'Words in the dictionary', 'performant-site-search' ), number_format_i18n( (int) $state['terms'] ) );
-		self::row( __( 'Posts waiting', 'performant-site-search' ), $wait );
+		self::row( __( 'Posts indexed', 'performant-site-search' ), number_format_i18n( (int) $state['docs'] ), 'docs' );
+		self::row( __( 'Words in the dictionary', 'performant-site-search' ), number_format_i18n( (int) $state['terms'] ), 'terms' );
+		self::row( __( 'Posts waiting', 'performant-site-search' ), $wait, 'queue' );
 		echo '</tbody></table>';
 
 		self::sizes();
 		self::offer();
+		self::test_form();
 
 		echo '<p hidden data-perfsearch-buttons>';
 		printf( '<button type="button" class="button button-primary" data-perfsearch-action="build">%s</button> ', esc_html__( 'Build index', 'performant-site-search' ) );
@@ -61,6 +62,18 @@ final class Overview {
 	}
 
 	/**
+	 * "Test a search": drawn here, hidden until assets/admin.js can run it, filled by the script.
+	 */
+	private static function test_form(): void {
+		echo '<h2>' . esc_html__( 'Test a search', 'performant-site-search' ) . '</h2>';
+		echo '<form hidden data-perfsearch-test><p>';
+		echo '<label for="perfsearch-test-q" class="screen-reader-text">' . esc_html__( 'Test a search', 'performant-site-search' ) . '</label>';
+		echo '<input type="text" id="perfsearch-test-q" class="regular-text" /> ';
+		echo '<button type="submit" class="button">' . esc_html__( 'Test', 'performant-site-search' ) . '</button></p>';
+		echo '<div data-perfsearch-test-result></div></form>';
+	}
+
+	/**
 	 * Rows and megabytes of each index table.
 	 */
 	private static function sizes(): void {
@@ -85,8 +98,9 @@ final class Overview {
 	 *
 	 * @param string $label The label.
 	 * @param string $value The value, already formatted.
+	 * @param string $key   The count's name, for assets/admin.js.
 	 */
-	private static function row( string $label, string $value ): void {
-		echo '<tr><th scope="row">' . esc_html( $label ) . '</th><td>' . esc_html( $value ) . '</td></tr>';
+	private static function row( string $label, string $value, string $key = '' ): void {
+		echo '<tr><th scope="row">' . esc_html( $label ) . '</th><td data-perfsearch-count="' . esc_attr( $key ) . '">' . esc_html( $value ) . '</td></tr>';
 	}
 }

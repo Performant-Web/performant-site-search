@@ -288,10 +288,12 @@ final class Rest {
 		foreach ( array_slice( $rows, 0, self::TEST_ROWS ) as $row ) {
 			$id    = (int) $row['id'];
 			$out[] = array(
-				'id'    => $id,
-				'title' => wp_strip_all_tags( get_the_title( $id ) ),
-				'type'  => (string) get_post_type( $id ),
-				'score' => round( (float) $row['score'], 3 ),
+				'id'      => $id,
+				'title'   => wp_strip_all_tags( get_the_title( $id ) ),
+				'type'    => (string) get_post_type( $id ),
+				'score'   => round( (float) $row['score'], 3 ),
+				'matched' => (int) $row['matched'],
+				'whole'   => (int) $row['whole'],
 			);
 		}
 		return $out;
