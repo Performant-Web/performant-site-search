@@ -1,6 +1,6 @@
 <?php
 /**
- * Covers Admin\Screen and Admin\Overview (SPEC §8 F6).
+ * Covers Admin\Screen (SPEC §8 F6).
  *
  * @package Performant\SiteSearch
  */
