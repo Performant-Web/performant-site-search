@@ -12,6 +12,7 @@ namespace Performant\SiteSearch\Tests;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Tables;
+use Performant\SiteSearch\Tokenizer;
 use WP_UnitTestCase;
 
 /**
@@ -100,6 +101,15 @@ class IndexerTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $this->rowcount( 'trigrams', 'term_id = ' . $this->term( 'pan' )['term_id'] ) );
 	}
 
+	/**
+	 * Counts the statements of a re-index of a post already in the index, the case the SPEC §10 budget is about.
+	 * Measured at 10 for a re-index: 1 in make_room() (the post is already in docs, so it returns there),
+	 * then 9 in the transaction: START TRANSACTION, the old postings SELECT, DELETE, the doc_count UPDATE of
+	 * the old words, the words SELECT (no new words, so no INSERT IGNORE), the postings INSERT (one chunk of
+	 * 300 words), the doc_count UPDATE of the new words, the docs REPLACE and COMMIT. A post new to the index
+	 * adds 2 in make_room() (the docs lookup and the COUNT/MIN). The ceiling of 12 leaves two statements of room.
+	 * The count is taken after the Indexer is built, so the test's own COUNT of the dictionary is not in it.
+	 */
 	public function test_reindex_statement_budget() {
 		$words = array();
 		for ( $i = 0; $i < 300; $i++ ) {
@@ -107,6 +117,7 @@ class IndexerTest extends WP_UnitTestCase {
 		}
 		$post = $this->post( 'Many', implode( ' ', $words ) );
 		$this->indexer()->index( $post );
+		$indexer  = $this->indexer();
 		$count    = 0;
 		$count_it = function ( $sql ) use ( &$count ) {
 			if ( false !== strpos( $sql, 'perfsearch_' ) || 0 === strpos( $sql, 'START TRANSACTION' ) || 0 === strpos( $sql, 'COMMIT' ) ) {
@@ -115,7 +126,7 @@ class IndexerTest extends WP_UnitTestCase {
 			return $sql;
 		};
 		add_filter( 'query', $count_it );
-		$this->indexer()->index( $post );
+		$indexer->index( $post );
 		remove_filter( 'query', $count_it );
 		$this->assertLessThanOrEqual( 12, $count );
 	}
@@ -128,26 +139,42 @@ class IndexerTest extends WP_UnitTestCase {
 		add_filter( 'perfsearch_max_posts', fn() => 2 );
 		$this->indexer()->index( $b );
 		$this->indexer()->index( $c );
+		$this->assertSame( 2, $this->rowcount( 'docs' ) );
 		$result = $this->indexer()->index( $a );
 		$this->assertFalse( $result['indexed'] );
 		$this->assertSame( 0, $this->rowcount( 'docs', 'post_id = ' . $a->ID ) );
+		$this->assertSame( 1, $this->rowcount( 'docs', 'post_id = ' . $b->ID ) );
+		$this->assertSame( 1, $this->rowcount( 'docs', 'post_id = ' . $c->ID ) );
+		$this->assertSame( 2, $this->rowcount( 'docs' ) );
 		$this->assertTrue( $this->indexer()->index( $d )['indexed'] );
 		$this->assertSame( 0, $this->rowcount( 'docs', 'post_id = ' . $b->ID ) );
 		$this->assertSame( 0, $this->rowcount( 'postings', 'post_id = ' . $b->ID ) );
+		$this->assertSame( 1, $this->rowcount( 'docs', 'post_id = ' . $c->ID ) );
 		$this->assertSame( 1, $this->rowcount( 'docs', 'post_id = ' . $d->ID ) );
+		$this->assertSame( 2, $this->rowcount( 'docs' ) );
 	}
 
 	public function test_term_cap() {
-		$this->indexer()->index( $this->post( 'Alpha' ) );
 		global $wpdb;
-		$n = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'terms' ) );
-		add_filter( 'perfsearch_max_terms', fn() => $n );
-		$post   = $this->post( 'Alpha zebra' );
+		$this->indexer()->index( $this->post( 'Alpha' ) );
+		$before = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'terms' ) );
+		add_filter( 'perfsearch_max_terms', fn() => $before + 2 );
+		// Title order: zebra and yak fit; xylo, quill and vole are left out.
+		$post   = $this->post( 'Zebra yak xylo quill vole' );
 		$result = $this->indexer()->index( $post );
-		$this->assertTrue( $result['terms_full'] );
 		$this->assertTrue( $result['indexed'] );
-		$this->assertNull( $this->term( 'zebra' ) );
-		$this->assertSame( 1, $this->rowcount( 'postings', 'post_id = ' . $post->ID ) );
+		$this->assertTrue( $result['terms_full'] );
+		$this->assertSame( $before + 2, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'terms' ) ) );
+		$this->assertNotNull( $this->term( 'zebra' ) );
+		$this->assertNotNull( $this->term( 'yak' ) );
+		$this->assertNull( $this->term( 'xylo' ) );
+		$this->assertNull( $this->term( 'quill' ) );
+		$this->assertNull( $this->term( 'vole' ) );
+		$this->assertSame( 2, $this->rowcount( 'postings', 'post_id = ' . $post->ID ) );
+		$this->assertSame(
+			0,
+			$this->rowcount( 'postings', 'post_id = ' . $post->ID . ' AND term_id NOT IN (SELECT term_id FROM ' . Tables::name( 'terms' ) . ')' )
+		);
 	}
 
 	public function test_failure_rolls_back() {
@@ -169,9 +196,28 @@ class IndexerTest extends WP_UnitTestCase {
 
 	public function test_empty_post() {
 		global $wpdb;
+		// WordPress refuses to create a post with no title, content or excerpt, so empty the row afterwards.
+		$post = $this->post( 'Temporary', 'Temporary text' );
+		$wpdb->update( $wpdb->posts, array( 'post_title' => '', 'post_content' => '' ), array( 'ID' => $post->ID ) );
+		clean_post_cache( $post->ID );
+		$post = get_post( $post->ID );
+		$this->assertSame( '', $post->post_title . $post->post_content . $post->post_excerpt );
+		$this->assertTrue( $this->indexer()->index( $post )['indexed'] );
+		$this->assertSame( 1, $this->rowcount( 'docs', 'post_id = ' . $post->ID ) );
+		$this->assertSame( '0', $wpdb->get_var( 'SELECT len FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = ' . $post->ID ) );
+		$this->assertSame( 0, $this->rowcount( 'postings', 'post_id = ' . $post->ID ) );
+	}
+
+	/**
+	 * Depends on Tokenizer::MIN_LENGTH: one-letter words are dropped, so this post has no words. If the minimum
+	 * changes, the assertion below fails and this test needs a new one-letter example.
+	 */
+	public function test_one_letter_words_are_dropped_by_minimum_length() {
+		global $wpdb;
+		$this->assertLessThan( Tokenizer::MIN_LENGTH, mb_strlen( 'a', 'UTF-8' ) );
 		$post = $this->post( 'a', 'b' );
 		$this->assertTrue( $this->indexer()->index( $post )['indexed'] );
 		$this->assertSame( '0', $wpdb->get_var( 'SELECT len FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = ' . $post->ID ) );
-		$this->assertSame( 0, $this->rowcount( 'postings' ) );
+		$this->assertSame( 0, $this->rowcount( 'postings', 'post_id = ' . $post->ID ) );
 	}
 }
