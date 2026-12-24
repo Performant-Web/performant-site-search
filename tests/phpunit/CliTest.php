@@ -20,6 +20,9 @@ use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use WP_UnitTestCase;
 
+require_once dirname( __DIR__ ) . '/e2e/fixtures/search-lab.php';
+require_once dirname( __DIR__ ) . '/fixtures/search/create.php';
+
 /**
  * Tests for the class of the same name.
  */
@@ -52,7 +55,7 @@ class CliTest extends WP_UnitTestCase {
 		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		Tables::drop_all();
 		Tables::ensure();
-		$GLOBALS['wpdb']->query( "DELETE FROM {$GLOBALS['wpdb']->posts} WHERE post_type = 'post'" );
+		$GLOBALS['wpdb']->query( "DELETE FROM {$GLOBALS['wpdb']->posts}" );
 		Lock::clear();
 		Events::clear();
 		delete_option( State::OPTION );
@@ -69,7 +72,7 @@ class CliTest extends WP_UnitTestCase {
 		remove_all_filters( 'query' );
 		Lock::clear();
 		Tables::drop_all();
-		$GLOBALS['wpdb']->query( "DELETE FROM {$GLOBALS['wpdb']->posts} WHERE post_type = 'post'" );
+		$GLOBALS['wpdb']->query( "DELETE FROM {$GLOBALS['wpdb']->posts}" );
 		delete_option( 'perfsearch_db_version' );
 		wp_clear_scheduled_hook( 'perfsearch_job_build' );
 		parent::tear_down();
@@ -274,6 +277,30 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $this->rows[0]['rank'] );
 		$this->assertSame( 'post', $this->rows[0]['type'] );
 		$this->assertMatchesRegularExpression( '/^\d+\.\d{3}$/', $this->rows[0]['score'] );
+	}
+
+	public function test_lab_fixture_ids_are_post_one_then_page_three_in_order() {
+		$ids = perfsearch_lab_create_fixture();
+		$this->build();
+		$this->assertSame( 0, $this->search( 'sourdough', '20', 'ids' ) );
+		$this->assertSame( array( $ids[1], $ids[3] ), array_column( $this->rows, 'id' ) );
+	}
+
+	public function test_lab_fixture_json_gives_ranks_one_and_two() {
+		$ids = perfsearch_lab_create_fixture();
+		$this->build();
+		$this->assertSame( 0, $this->search( 'sourdough', '20', 'json' ) );
+		$this->assertSame( array( 1, 2 ), array_column( $this->rows, 'rank' ) );
+		$this->assertSame( array( $ids[1], $ids[3] ), array_column( $this->rows, 'id' ) );
+	}
+
+	public function test_search_with_counts_on_writes_no_count_row() {
+		global $wpdb;
+		update_option( 'perfsearch_settings', array( 'log' => 1 ) );
+		perfsearch_lab_create_fixture();
+		$this->build();
+		$this->assertSame( 0, $this->search( 'sourdough', '20', 'ids' ) );
+		$this->assertSame( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'log' ) ) );
 	}
 
 	public function test_nothing_found_is_an_empty_list() {
