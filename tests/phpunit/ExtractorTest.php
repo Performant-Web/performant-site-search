@@ -15,6 +15,13 @@ use WP_UnitTestCase;
  */
 class ExtractorTest extends WP_UnitTestCase {
 
+	/**
+	 * Whether a product test registered the WooCommerce-shaped types itself.
+	 *
+	 * @var bool
+	 */
+	private $registered_products = false;
+
 	public function set_up() {
 		parent::set_up();
 		register_post_type( 'lab_recipe', array( 'public' => true ) );
@@ -27,7 +34,36 @@ class ExtractorTest extends WP_UnitTestCase {
 		);
 	}
 
+	/**
+	 * The shape WooCommerce gives products, so the product rule runs without WooCommerce.
+	 * Only the product tests call this: the other tests count the eligible types.
+	 */
+	private function register_product_types() {
+		if ( post_type_exists( 'product' ) ) {
+			return;
+		}
+		$this->registered_products = true;
+		register_post_type( 'product', array( 'public' => true ) );
+		register_taxonomy( 'product_visibility', 'product', array( 'public' => false ) );
+		register_taxonomy(
+			'product_cat',
+			'product',
+			array(
+				'public'       => true,
+				'hierarchical' => true,
+			)
+		);
+		register_taxonomy( 'product_tag', 'product', array( 'public' => true ) );
+	}
+
 	public function tear_down() {
+		if ( $this->registered_products ) {
+			unregister_taxonomy( 'product_visibility' );
+			unregister_taxonomy( 'product_cat' );
+			unregister_taxonomy( 'product_tag' );
+			unregister_post_type( 'product' );
+			$this->registered_products = false;
+		}
 		unregister_post_type( 'lab_recipe' );
 		unregister_post_type( 'lab_note' );
 		remove_all_filters( 'perfsearch_index_post' );
@@ -143,6 +179,41 @@ class ExtractorTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'title', 'excerpt', 'terms', 'content' ), array_keys( $fields ) );
 		$this->assertStringContainsString( 'custom text', $fields['content'] );
 		$this->assertSame( '', $fields['excerpt'] );
+	}
+
+	public function test_a_product_hidden_from_search_is_not_searchable() {
+		$this->register_product_types();
+		wp_insert_term( 'exclude-from-search', 'product_visibility' );
+		$hidden = self::factory()->post->create(
+			array(
+				'post_type'   => 'product',
+				'post_status' => 'publish',
+			)
+		);
+		wp_set_object_terms( $hidden, 'exclude-from-search', 'product_visibility' );
+		$this->assertFalse( Extractor::is_searchable( get_post( $hidden ) ) );
+
+		$shown = self::factory()->post->create_and_get(
+			array(
+				'post_type'   => 'product',
+				'post_status' => 'publish',
+			)
+		);
+		$this->assertTrue( Extractor::is_searchable( $shown ) );
+	}
+
+	public function test_a_product_lists_its_category_and_tag_in_terms() {
+		$this->register_product_types();
+		$id = self::factory()->post->create(
+			array(
+				'post_type'   => 'product',
+				'post_status' => 'publish',
+			)
+		);
+		wp_set_object_terms( $id, 'Bread', 'product_cat' );
+		wp_set_object_terms( $id, 'Sourdough', 'product_tag' );
+		$fields = Extractor::fields( get_post( $id ), Extractor::skip_terms() );
+		$this->assertSame( "Bread\nSourdough", $fields['terms'] );
 	}
 
 	public function test_product_visibility_with_woocommerce() {
