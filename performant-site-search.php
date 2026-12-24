@@ -36,3 +36,6 @@ require_once __DIR__ . '/src/Autoloader.php';
 Performant\SiteSearch\Autoloader::register( __DIR__ . '/src' );
 
 add_action( 'plugins_loaded', array( Performant\SiteSearch\Plugin::class, 'boot' ) );
+
+register_activation_hook( __FILE__, array( Performant\SiteSearch\Lifecycle::class, 'activate' ) );
+register_deactivation_hook( __FILE__, array( Performant\SiteSearch\Lifecycle::class, 'deactivate' ) );

@@ -116,6 +116,7 @@ The index holds words from published posts that any visitor can already read, in
 
 = 0.1.0 =
 * In development.
+* Activation creates the index tables and starts the first build, with no notice and no outside request; deactivating stops the background jobs and keeps everything; deleting the plugin removes its tables, settings and jobs, keeping settings and counts only when asked (SPEC §14).
 * Copy diagnostics at the foot of the screen and a Performant Site Search section in Site Health → Info: states and sizes, never a search text (SPEC §8 F6, CORE C8).
 * Settings → Site Search: the status header, the Overview, Searches and Settings tabs, the counts, the index sizes, and a check that creates a missing table on each visit (SPEC §8 F6).
 * Settings: "Search in" (which content types are searched), the search counts switch and keeping data on delete are stored and saved through one path and `POST /settings`; changing "Search in" starts a build (SPEC §8 F6).
