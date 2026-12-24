@@ -178,15 +178,20 @@ class IndexJobTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $this->found( 'flatbread' ) );
 	}
 
+	/**
+	 * SPEC §12 F2: one batch is 100 queue rows, oldest first (queued, then kind, then object ID).
+	 */
 	public function test_a_batch_works_100_rows() {
-		$ids = array();
-		for ( $i = 0; $i < 150; $i++ ) {
-			$ids[] = 900000 + $i;
-		}
+		global $wpdb;
+		$ids = range( 900000, 900149 );
 		Queue::add( Queue::POST, $ids );
+		// The last ten IDs were queued earlier, so they are the oldest and must go first despite their higher IDs.
+		$wpdb->query( $wpdb->prepare( 'UPDATE ' . Tables::name( 'queue' ) . ' SET queued = %s WHERE object_id >= %d', '2020-01-01 00:00:00', 900140 ) );
 		$this->assertSame( 150, Queue::stats()['count'] );
 		IndexJob::batch( (string) Lock::take( 'index' ), microtime( true ) + 20 );
 		$this->assertSame( 50, Queue::stats()['count'] );
+		// 900140-900149 and 900000-900089 are the 100 oldest; 900090-900139 remain, in order.
+		$this->assertSame( range( 900090, 900139 ), array_column( Queue::oldest( 200 ), 'object_id' ) );
 	}
 
 	public function test_a_past_deadline_still_works_one_row() {
