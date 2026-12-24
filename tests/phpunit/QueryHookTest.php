@@ -13,6 +13,7 @@ use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Jobs\BuildJob;
+use Performant\SiteSearch\Plugin;
 use Performant\SiteSearch\QueryHook;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
@@ -141,8 +142,15 @@ class QueryHookTest extends WP_UnitTestCase {
 	public function test_not_handled() {
 		$this->assertSame( array( 6 ), $this->rows( '/?s=-bread+soup' ) );
 		$this->ours = array();
+		global $wp_query;
 		$this->go_to( '/?s=!!!' );
+		$this->assertEmpty( $wp_query->get( 'post__in' ) );
+		$this->assertNotSame( 'post__in', $wp_query->get( 'orderby' ) );
+		$this->assertStringNotContainsString( 'perfsearch_', $wp_query->request );
 		$this->go_to( '/?s=a' );
+		$this->assertEmpty( $wp_query->get( 'post__in' ) );
+		$this->assertNotSame( 'post__in', $wp_query->get( 'orderby' ) );
+		$this->assertStringContainsString( 'LIKE', $wp_query->request );
 		$this->assertCount( 0, array_filter( $this->ours, fn( $s ) => false !== strpos( $s, 'perfsearch_terms' ) ) );
 	}
 
@@ -171,6 +179,44 @@ class QueryHookTest extends WP_UnitTestCase {
 	public function test_secondary_query_not_handled_by_default() {
 		$q = new WP_Query( array( 's' => 'sourdough' ) );
 		$this->assertStringContainsString( 'LIKE', $q->request );
+	}
+
+	/**
+	 * Records every statement the request runs, not only ours.
+	 *
+	 * @param callable $run Runs the request.
+	 * @return string[] The statements.
+	 */
+	private function statements_of( callable $run ): array {
+		$sql = array();
+		$all = function ( $statement ) use ( &$sql ) {
+			$sql[] = $statement;
+			return $statement;
+		};
+		add_filter( 'query', $all );
+		$run();
+		remove_filter( 'query', $all );
+		return $sql;
+	}
+
+	public function test_admin_search_is_not_handled() {
+		set_current_screen( 'edit-post' );
+		$this->ours = array();
+		global $wp_the_query;
+		$sql = $this->statements_of( fn() => $wp_the_query->query( array( 's' => 'sourdough', 'post_type' => 'post' ) ) );
+		set_current_screen( 'front' );
+		$this->assertEmpty( $wp_the_query->get( 'post__in' ) );
+		$this->assertNotEmpty( preg_grep( '/post_title LIKE/', $sql ) );
+		$this->assertCount( 0, $this->ours );
+	}
+
+	public function test_rest_search_is_not_handled() {
+		$this->ours = array();
+		$request    = new \WP_REST_Request( 'GET', '/wp/v2/posts' );
+		$request->set_param( 'search', 'sourdough' );
+		$sql = $this->statements_of( fn() => rest_do_request( $request ) );
+		$this->assertNotEmpty( preg_grep( '/post_title LIKE/', $sql ) );
+		$this->assertCount( 0, $this->ours );
 	}
 
 	public function test_max_results() {
@@ -214,16 +260,20 @@ class QueryHookTest extends WP_UnitTestCase {
 	public function test_missing_table_falls_back() {
 		global $wpdb;
 		$wpdb->query( 'DROP TABLE ' . Tables::name( 'postings' ) );
-		$logged = count( Events::recent( 100, 'failure' ) );
-		$this->assertSame( array( 1, 3 ), $this->sorted( $this->rows( '/?s=sourdough' ) ) );
-		$this->assertCount( $logged + 1, Events::recent( 100, 'failure' ) );
+		ob_start();
+		$rows   = $this->sorted( $this->rows( '/?s=sourdough' ) );
+		$output = ob_get_clean();
+		$this->assertSame( array( 1, 3 ), $rows );
+		$this->assertSame( '', $output, 'No database error text may be printed.' );
 		global $wp_query;
 		$this->assertStringContainsString( 'LIKE', $wp_query->request );
 		$state = State::get();
 		$this->assertSame( 'stopped', $state['index'] );
 		$this->assertSame( 'table_missing', $state['stopped_by'] );
-		$events = Events::recent( 1, 'failure' );
-		$this->assertSame( 'postings', $events[0]['data']['object'] ?? $events[0]['object'] ?? null );
+		$events = Events::recent( 10, 'failure' );
+		$this->assertCount( 1, $events );
+		$this->assertSame( 'search', $events[0]['type'] );
+		$this->assertSame( 'postings', $events[0]['data']['object'] );
 	}
 
 	/**
@@ -290,6 +340,28 @@ class QueryHookTest extends WP_UnitTestCase {
 		);
 		$this->rows( '/?s=sourdough' );
 		$this->assertSame( 'building', State::get()['index'] );
+	}
+
+	/**
+	 * Runs Plugin::boot() again, as a new request would.
+	 */
+	private function boot_again(): void {
+		$booted = new \ReflectionProperty( Plugin::class, 'booted' );
+		$booted->setValue( null, false );
+		Plugin::boot();
+	}
+
+	public function test_boot_hooks_the_query_only_when_db_version_is_autoloaded() {
+		$hook = array( QueryHook::class, 'handle' );
+		remove_action( 'pre_get_posts', $hook, 100 );
+		update_option( 'perfsearch_db_version', 1 );
+		$this->boot_again();
+		$this->assertSame( 100, has_action( 'pre_get_posts', $hook ) );
+
+		remove_action( 'pre_get_posts', $hook, 100 );
+		delete_option( 'perfsearch_db_version' );
+		$this->boot_again();
+		$this->assertFalse( has_action( 'pre_get_posts', $hook ) );
 	}
 
 	public function test_no_db_version_no_statements() {
