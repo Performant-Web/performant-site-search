@@ -11,13 +11,13 @@ const BLOCK_THEME = 'twentytwentyfive';
 
 // Slug → the version this spec was written against. A different version only warns.
 const CONFLICT_SET: Record< string, string > = {
-	'query-monitor': '3.17.2',
-	'litespeed-cache': '7.0',
-	'wp-mail-smtp': '4.2.0',
-	wordfence: '8.0.5',
-	jetpack: '14.5',
-	elementor: '3.28.0',
-	'wordpress-seo': '24.5',
+	'query-monitor': '4.2.0',
+	'litespeed-cache': '7.9.5',
+	'wp-mail-smtp': '4.11.0',
+	wordfence: '9.2.1',
+	jetpack: '16.5',
+	elementor: '4.4.3',
+	'wordpress-seo': '29.1',
 };
 
 function installedPlugins(): string[] {
@@ -55,15 +55,18 @@ test.describe( 'Conflict set beside our search (SPEC §11)', () => {
 				missing.push( slug );
 			}
 		}
-		if ( missing.length ) {
-			return;
-		}
 		originalTheme = testsCli( 'wp option get stylesheet' ).trim();
 		try {
 			testsCli( `wp theme is-installed ${ BLOCK_THEME } || wp theme install ${ BLOCK_THEME }` );
 			testsCli( `wp theme activate ${ BLOCK_THEME }` );
 		} catch {
-			originalTheme = '';
+			// The spec runs on the block theme or not at all: skip naming it, never test another theme.
+			missing.push( BLOCK_THEME );
+		}
+		if ( missing.length ) {
+			// The list reporter hides skip messages: say what is missing in the run's output too.
+			console.warn( `Conflict set not run. Could not install or activate: ${ missing.join( ', ' ) }.` );
+			return;
 		}
 		searchFixture();
 		testsCli( 'wp option update perfsearch_db_version 1' );
