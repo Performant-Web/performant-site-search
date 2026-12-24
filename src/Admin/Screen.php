@@ -11,6 +11,7 @@ use Performant\SiteSearch\Core\Admin;
 use Performant\SiteSearch\Core\Diagnostics;
 use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Extractor;
+use Performant\SiteSearch\Lifecycle;
 use Performant\SiteSearch\Queue;
 use Performant\SiteSearch\Rest;
 use Performant\SiteSearch\State;
@@ -76,6 +77,7 @@ final class Screen {
 		self::$create_error = null;
 		self::$log_created  = false;
 
+		Lifecycle::maybe_setup_site();
 		$missing = Tables::missing();
 		if ( is_wp_error( $missing ) ) {
 			self::$create_error = State::redact( $missing->get_error_message() );

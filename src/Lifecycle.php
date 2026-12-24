@@ -30,18 +30,79 @@ final class Lifecycle {
 	const SITES_PER_PAGE = 100;
 
 	/**
-	 * Creates the tables, records the schema version and asks for a build. On a network-wide
-	 * activation only the current site is set up (milestone 5 does the rest).
+	 * Sets up the current site. On a network-wide activation the others are set up when a site is
+	 * created or first used (SPEC §11).
 	 */
 	public static function activate(): void {
+		self::setup_site();
+	}
+
+	/**
+	 * Creates the tables, records the schema version and asks for a build, on the current site.
+	 *
+	 * @return bool False when the tables could not be created (the failure path has run).
+	 */
+	public static function setup_site(): bool {
 		$result = Tables::ensure();
 		if ( is_wp_error( $result ) ) {
 			self::fail_activation( $result->get_error_message() );
-			return;
+			return false;
 		}
 		update_option( self::VERSION_OPTION, (string) self::DB_VERSION, true );
 		Jobs::daily( 'cleanup' );
 		BuildJob::request();
+		return true;
+	}
+
+	/**
+	 * Sets up the current site when it has never been set up (a site that existed before network
+	 * activation). Reads only the autoloaded option once the site is set up.
+	 */
+	public static function maybe_setup_site(): void {
+		if ( false !== get_option( self::VERSION_OPTION, false ) ) {
+			return;
+		}
+		self::setup_site();
+	}
+
+	/**
+	 * A new site of a network gets its tables and a build (wp_initialize_site, after WordPress's own set-up).
+	 *
+	 * @param \WP_Site $site The new site.
+	 */
+	public static function site_added( $site ): void {
+		self::on_site( $site, array( self::class, 'setup_site' ) );
+	}
+
+	/**
+	 * A deleted site loses its tables and options; "Keep" doesn't apply to a site that is going away.
+	 *
+	 * @param \WP_Site $site The site being deleted.
+	 */
+	public static function site_removed( $site ): void {
+		self::on_site(
+			$site,
+			static function (): void {
+				self::uninstall_site( true );
+			}
+		);
+	}
+
+	/**
+	 * Runs a callback inside a site; nothing escapes, so WordPress's own site creation or deletion goes on.
+	 *
+	 * @param \WP_Site $site     The site.
+	 * @param callable $callback What to run there.
+	 */
+	private static function on_site( $site, callable $callback ): void {
+		switch_to_blog( (int) $site->blog_id );
+		try {
+			$callback();
+		} catch ( \Throwable $e ) {
+			Events::failure( 'lifecycle', $e->getMessage() );
+		} finally {
+			restore_current_blog();
+		}
 	}
 
 	/**
@@ -144,10 +205,12 @@ final class Lifecycle {
 
 	/**
 	 * Uninstall for the current site. A failed DROP is ignored so the rest still goes.
+	 *
+	 * @param bool $force Remove everything whatever "Keep" says (the site itself is being deleted).
 	 */
-	private static function uninstall_site(): void {
+	private static function uninstall_site( bool $force = false ): void {
 		global $wpdb;
-		$keep = (bool) get_option( self::KEEP_OPTION );
+		$keep = ! $force && (bool) get_option( self::KEEP_OPTION );
 
 		Jobs::unschedule_all();
 

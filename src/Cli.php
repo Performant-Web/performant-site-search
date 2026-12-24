@@ -158,6 +158,7 @@ final class Cli {
 	 * @return int Exit code.
 	 */
 	public function run_search( string $text, string $limit, string $format, callable $out, callable $show ): int {
+		Lifecycle::maybe_setup_site();
 		$count = filter_var(
 			$limit,
 			FILTER_VALIDATE_INT,
@@ -225,6 +226,7 @@ final class Cli {
 	 * @return int Exit code.
 	 */
 	public function run_status( string $format, callable $out ): int {
+		Lifecycle::maybe_setup_site();
 		if ( ! in_array( $format, array( 'table', 'json' ), true ) ) {
 			$out( "Unknown format: $format. Use table or json." );
 			return 2;
@@ -254,6 +256,7 @@ final class Cli {
 	 * @return int Exit code.
 	 */
 	public function run_build( callable $out, ?callable $progress = null, int $lock_wait = self::LOCK_WAIT ): int {
+		Lifecycle::maybe_setup_site();
 		$state = State::get();
 		if ( 'building' === $state['index'] && ! BuildJob::is_stalled( $state, Lock::current() ) ) {
 			$out( 'A build is already running' );
@@ -286,6 +289,7 @@ final class Cli {
 	 * @return int Exit code.
 	 */
 	public function run_update( callable $out ): int {
+		Lifecycle::maybe_setup_site();
 		if ( 'ready' !== State::get()['index'] ) {
 			$out( "The index isn't ready" );
 			return 1;

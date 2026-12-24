@@ -395,4 +395,21 @@ class CliTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'nonexistent_table_x', $this->last() );
 		$this->assertNull( Lock::current() );
 	}
+
+	/**
+	 * A site that never had the plugin set up gets its tables on the first command (SPEC §11).
+	 *
+	 * @group ms-required
+	 */
+	public function test_status_sets_up_an_older_site_first() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		Tables::drop_all();
+		delete_option( 'perfsearch_db_version' );
+		$this->assertCount( count( Tables::ALL ), Tables::missing() );
+		( new Cli() )->run_status( 'table', $this->out() );
+		$this->assertSame( array(), Tables::missing() );
+		$this->assertSame( 'building', State::get()['index'] );
+	}
 }
