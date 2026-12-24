@@ -63,6 +63,9 @@ final class Indexer {
 
 	/**
 	 * Rows in the dictionary now, as far as this instance knows.
+	 *
+	 * The count may run ahead after a failed index(): it is raised as words are inserted, and a rollback does
+	 * not lower it. Make a new Indexer after a failure. BuildJob::batch() does, so the count is reread.
 	 */
 	public function terms_count(): int {
 		return $this->terms_count;
@@ -219,7 +222,10 @@ final class Indexer {
 	}
 
 	/**
-	 * Applies the post cap (SPEC F1 "Caps").
+	 * Applies the post cap (SPEC F1 "Caps"). Runs before index()'s transaction: when the index is full, the
+	 * lowest post is removed in its own transaction first. If indexing then fails, the lowest post stays removed
+	 * and the new post is not added; the batch is retried and the next attempt finds the room already made.
+	 * A post whose ID is at or below the lowest is refused, so the cap never evicts a newer post for an older one.
 	 *
 	 * @param int $post_id Post ID.
 	 * @throws RuntimeException On a database error.
