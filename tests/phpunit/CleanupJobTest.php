@@ -175,21 +175,43 @@ class CleanupJobTest extends WP_UnitTestCase {
 		$this->assertSame( 'building', State::get()['index'] );
 	}
 
-	public function test_a_held_lock_does_nothing_and_schedules_a_retry() {
+	public function test_a_held_lock_does_nothing() {
 		$this->set_state( 'ready', array( 'types' => array( 'nothing' ) ) );
 		$this->log_row( 100, 'old' );
 		$token = Lock::take( 'index' );
 		$this->run_job();
 		$this->assertSame( 1, $this->rows( 'log' ) );
 		$this->assertSame( 'ready', State::get()['index'] );
-		$next = Jobs::status( 'cleanup' )['scheduled'];
-		$day  = (int) floor( time() / DAY_IN_SECONDS ) + 1;
-		if ( time() + 1800 < $day * DAY_IN_SECONDS ) {
-			$this->assertEqualsWithDelta( time() + 1800, $next, 5 );
-		} else {
-			$this->assertNull( $next );
-		}
 		Lock::free( $token );
+	}
+
+	public function test_a_retry_is_due_thirty_minutes_later_before_midnight_utc() {
+		$noon = gmmktime( 12, 0, 0, 12, 24, 2026 );
+		$this->assertSame( $noon + 1800, CleanupJob::retry_time( $noon ) );
+		$almost = gmmktime( 23, 29, 59, 12, 24, 2026 );
+		$this->assertSame( $almost + 1800, CleanupJob::retry_time( $almost ) );
+	}
+
+	public function test_no_retry_is_due_when_it_would_fall_after_midnight_utc() {
+		$this->assertNull( CleanupJob::retry_time( gmmktime( 23, 30, 0, 12, 24, 2026 ) ) );
+		$this->assertNull( CleanupJob::retry_time( gmmktime( 23, 45, 0, 12, 24, 2026 ) ) );
+	}
+
+	public function test_a_missing_queue_table_stops_a_ready_index() {
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'queue' ) );
+		$this->run_job();
+		$state = State::get();
+		$this->assertSame( 'stopped', $state['index'] );
+		$this->assertSame( 'table_missing', $state['stopped_by'] );
+	}
+
+	public function test_all_old_counts_are_gone_after_one_run() {
+		for ( $i = 0; $i < 2500; $i++ ) {
+			$this->log_row( 100, "q$i" );
+		}
+		$this->run_job();
+		$this->assertSame( 0, $this->rows( 'log' ) );
 	}
 
 	private function daily_events(): int {
