@@ -116,6 +116,40 @@ final class Jobs {
 	 */
 	public static function unschedule_all(): void {
 		self::clear_hooks( null );
+		self::forget_group();
+	}
+
+	/**
+	 * Deletes our finished and cancelled Action Scheduler rows and our group, which it never removes itself,
+	 * so nothing with our prefix stays after uninstall (QUALITY §3.1). A run still in progress keeps the group.
+	 */
+	private static function forget_group(): void {
+		global $wpdb;
+		if ( ! self::action_scheduler_loaded() ) {
+			return;
+		}
+		$query = array(
+			'group'    => self::GROUP,
+			'per_page' => 100,
+		);
+		$store = \ActionScheduler::store();
+		for ( $batches = 0; $batches < 100; $batches++ ) {
+			$ids = as_get_scheduled_actions( $query, 'ids' );
+			if ( ! $ids ) {
+				break;
+			}
+			foreach ( $ids as $id ) {
+				$store->delete_action( (string) $id );
+			}
+		}
+		// Direct query: Action Scheduler has no call to remove a group.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->prefix}actionscheduler_groups WHERE slug = %s AND NOT EXISTS (SELECT 1 FROM {$wpdb->prefix}actionscheduler_actions a WHERE a.group_id = {$wpdb->prefix}actionscheduler_groups.group_id)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				self::GROUP
+			)
+		);
 	}
 
 	/**

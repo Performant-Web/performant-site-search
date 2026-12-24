@@ -18,6 +18,19 @@ if ( ! function_exists( 'as_schedule_single_action' ) ) {
 	function as_next_scheduled_action( string $hook, $args = null, string $group = '' ) {} // phpcs:ignore
 	/** @return void */
 	function as_unschedule_all_actions( string $hook = '', array $args = array(), string $group = '' ) {} // phpcs:ignore
+	/** @return array<int|string, mixed> */
+	function as_get_scheduled_actions( array $args = array(), string $return_format = 'objects' ) {} // phpcs:ignore
+}
+
+if ( ! class_exists( 'ActionScheduler' ) ) {
+	class ActionScheduler_Store { // phpcs:ignore
+		/** @param string $action_id */
+		public function delete_action( $action_id ) {} // phpcs:ignore
+	}
+	class ActionScheduler { // phpcs:ignore
+		/** @return ActionScheduler_Store */
+		public static function store() {} // phpcs:ignore
+	}
 }
 
 // WP-CLI, present only inside wp.

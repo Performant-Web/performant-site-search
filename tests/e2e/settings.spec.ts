@@ -26,7 +26,8 @@ test( 'unticking Pages rebuilds and the search drops pages', async ( { admin, pa
 	await expect( async () => {
 		runDueCron();
 		await page.reload();
-		await expect( page.getByText( /Search is on\./ ) ).toBeVisible( { timeout: 2000 } );
+		// The notice only: the screen-reader live region repeats its text once the page's script has polled.
+		await expect( page.locator( '[data-perfsearch-notice]' ).getByText( /Search is on\./ ) ).toBeVisible( { timeout: 2000 } );
 	} ).toPass( { timeout: 120000 } );
 
 	await page.goto( '/?s=sourdough' );

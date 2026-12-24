@@ -17,6 +17,7 @@ const ROUTES: { method: 'GET' | 'POST'; path: string; query?: Record< string, st
 	{ method: 'POST', path: '/performant-search/v1/update' },
 	{ method: 'POST', path: '/performant-search/v1/jobs/cancel' },
 	{ method: 'POST', path: '/performant-search/v1/settings', data: { keep_data: true, post_types: [ 'post' ] } },
+	{ method: 'POST', path: '/performant-search/v1/log/clear' }, // added by #115/#117 (the Searches tab's Clear counts)
 	{ method: 'GET', path: '/performant-search/v1/test', query: { q: 'bread' } },
 ];
 const REST: string[] = [ NAMESPACE_INDEX, ...ROUTES.map( ( route ) => route.path ) ];
