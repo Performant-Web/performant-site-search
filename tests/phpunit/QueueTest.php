@@ -81,17 +81,15 @@ class QueueTest extends WP_UnitTestCase {
 	}
 
 	public function test_adding_the_same_post_twice_keeps_one_row_with_its_first_time() {
-		Queue::add( Queue::POST, array( 7 ) );
+		$this->insert_row( Queue::POST, 7, '2020-01-01 00:00:00' );
 		global $wpdb;
-		$first = $wpdb->get_var( 'SELECT queued FROM ' . Tables::name( 'queue' ) . ' WHERE object_id = 7' );
 
-		sleep( 1 );
 		$second = Queue::add( Queue::POST, array( 7 ) );
 
 		$this->assertSame( 0, $second );
 		$this->assertSame( 1, $this->row_count() );
 		$this->assertSame(
-			$first,
+			'2020-01-01 00:00:00',
 			$wpdb->get_var( 'SELECT queued FROM ' . Tables::name( 'queue' ) . ' WHERE object_id = 7' )
 		);
 	}
