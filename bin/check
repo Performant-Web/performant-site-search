@@ -11,8 +11,9 @@
 #                        in --full, but only the Playwright specs changed
 #                        against the base; the whole suite runs nightly
 #   bin/check --full     everything: ESLint on assets/js/, PHPUnit single site
-#                        and multisite, the query budget (wp profile), Plugin
-#                        Check on the distributable, every Playwright spec
+#                        and multisite, the query budget (wp profile), the search
+#                        timing script (wp eval-file), Plugin Check on the
+#                        distributable, every Playwright spec
 #   bin/check --baselines
 #                        writes the screenshot baselines that no longer match, or
 #                        are missing, then runs those specs again to prove them
@@ -311,6 +312,25 @@ check_budget() {
 	fi
 }
 
+# tests/perf/search-timing.php through `wp eval-file`, as a person runs it, on the
+# index the stack has built (SPEC §10's five timed searches). Its stdout must be
+# one JSON object with five searches; its exit code is 0 (all medians under
+# 100 ms), 1 (one is slow) or 2 (not ready). On this small fixture anything but 0 fails.
+check_search_timing() {
+	local line
+	# shellcheck disable=SC2016 # expands inside the stack
+	step search-timing search-timing.log 'cd '"$PLUGIN"' && runuser -u www-data -- wp eval-file tests/perf/search-timing.php >/tmp/perfcron-timing.json 2>/tmp/perfcron-timing.err
+		code=$?; cat /tmp/perfcron-timing.err; echo "exit $code"; cat /tmp/perfcron-timing.json
+		[ "$code" = 0 ] || exit "$code"
+		node -e "const j = JSON.parse(require(\"fs\").readFileSync(\"/tmp/perfcron-timing.json\", \"utf8\")); if (!Array.isArray(j.searches) || j.searches.length !== 5) { console.log(\"not five searches\"); process.exit(1); }"'
+	line="$(grep -m1 '^exit ' "$LOGS/search-timing.log" || true)"
+	if [ "$STATUS" = 0 ]; then
+		report PASS "Search timing" "five searches, ${line:-exit 0}" "$SECS"
+	else
+		report FAIL "Search timing" "${line:-no exit code}; $(tail -n1 "$LOGS/search-timing.log")" "$SECS"
+	fi
+}
+
 # Plugin Check on the distributable, as CI's plugin-check job runs it
 # (wordpress/plugin-check-action): the repo minus .distignore, active in place
 # of the dev copy, with Plugin Check's CLI. Errors fail, warnings only count.
@@ -417,6 +437,7 @@ main() {
 		check_phpunit "PHPUnit" phpunit.log ""
 		check_phpunit "PHPUnit multisite" phpunit-multisite.log "WP_MULTISITE=1"
 		check_budget
+		if [ "$MODE" = full ]; then check_search_timing; fi
 		check_plugin_check
 		if [ "$MODE" = gate ]; then check_e2e_changed; else check_e2e; fi
 	else
