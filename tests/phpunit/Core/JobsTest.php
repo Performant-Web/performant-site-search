@@ -198,4 +198,75 @@ class JobsTest extends WP_UnitTestCase {
 
 		$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$groups} WHERE slug = %s", Jobs::GROUP ) ) );
 	}
+
+	/**
+	 * A run in progress keeps its row and our group (the docblock of Jobs::forget_group).
+	 */
+	public function test_unschedule_all_keeps_the_in_progress_row_and_its_group() {
+		if ( ! function_exists( 'as_schedule_single_action' ) || ! did_action( 'action_scheduler_init' ) ) {
+			$this->markTestSkipped( 'Action Scheduler (WooCommerce) is not loaded.' );
+		}
+		Jobs::use_runner( 'action-scheduler' );
+		Jobs::register( 'x', array( 'callback' => '__return_false' ) );
+		$store = \ActionScheduler::store();
+		$ids   = array();
+		for ( $i = 0; $i < 4; $i++ ) {
+			$ids[] = as_schedule_single_action( time() + 3600, 'perfsearch_job_x', array( $i ), Jobs::GROUP );
+		}
+		$store->mark_complete( $ids[0] );
+		$store->cancel_action( $ids[1] );
+		$store->mark_failure( $ids[2] );
+		$store->log_execution( $ids[3] );
+
+		Jobs::unschedule_all();
+
+		$this->assertSame( array( $ids[3] => 'in-progress' ), $this->our_actions() );
+		$this->assertSame( 1, $this->our_group_count() );
+	}
+
+	public function test_unschedule_all_removes_our_rows_and_group_when_nothing_is_in_progress() {
+		if ( ! function_exists( 'as_schedule_single_action' ) || ! did_action( 'action_scheduler_init' ) ) {
+			$this->markTestSkipped( 'Action Scheduler (WooCommerce) is not loaded.' );
+		}
+		Jobs::use_runner( 'action-scheduler' );
+		Jobs::register( 'x', array( 'callback' => '__return_false' ) );
+		$store = \ActionScheduler::store();
+		$id    = as_schedule_single_action( time() + 3600, 'perfsearch_job_x', array(), Jobs::GROUP );
+		$store->log_execution( $id );
+		$store->mark_complete( $id );
+
+		Jobs::unschedule_all();
+
+		$this->assertSame( array(), $this->our_actions() );
+		$this->assertSame( 0, $this->our_group_count() );
+	}
+
+	/**
+	 * Our Action Scheduler rows as action_id => status.
+	 *
+	 * @return array<int, string>
+	 */
+	private function our_actions(): array {
+		global $wpdb;
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT a.action_id, a.status FROM {$wpdb->prefix}actionscheduler_actions a INNER JOIN {$wpdb->prefix}actionscheduler_groups g ON g.group_id = a.group_id WHERE g.slug = %s",
+				Jobs::GROUP
+			),
+			ARRAY_A
+		);
+		$out  = array();
+		foreach ( $rows as $row ) {
+			$out[ (int) $row['action_id'] ] = $row['status'];
+		}
+		return $out;
+	}
+
+	/**
+	 * How many Action Scheduler groups carry our slug.
+	 */
+	private function our_group_count(): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}actionscheduler_groups WHERE slug = %s", Jobs::GROUP ) );
+	}
 }
