@@ -234,9 +234,22 @@ final class CleanupJob {
 	 * The lock is held: try again in 30 minutes unless that is after midnight UTC.
 	 */
 	private static function retry_today(): void {
-		$next_midnight = ( (int) floor( time() / DAY_IN_SECONDS ) + 1 ) * DAY_IN_SECONDS;
-		if ( time() + self::RETRY_AFTER < $next_midnight ) {
+		if ( null !== self::retry_time( time() ) ) {
 			Jobs::start_in( 'cleanup', self::RETRY_AFTER );
 		}
+	}
+
+	/**
+	 * The Unix time of the next retry, or null when it would fall after midnight UTC.
+	 *
+	 * Takes the time as an argument so the rule can be tested with a fixed clock.
+	 *
+	 * @param int $now Unix time.
+	 * @return int|null
+	 */
+	public static function retry_time( int $now ): ?int {
+		$next_midnight = ( (int) floor( $now / DAY_IN_SECONDS ) + 1 ) * DAY_IN_SECONDS;
+		$retry         = $now + self::RETRY_AFTER;
+		return $retry < $next_midnight ? $retry : null;
 	}
 }
