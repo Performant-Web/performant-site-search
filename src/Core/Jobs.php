@@ -120,27 +120,18 @@ final class Jobs {
 	}
 
 	/**
-	 * Deletes our finished and cancelled Action Scheduler rows and our group, which it never removes itself,
-	 * so nothing with our prefix stays after uninstall (QUALITY §3.1). A run still in progress keeps the group.
+	 * Deletes our finished, failed and cancelled Action Scheduler rows and our group, which it never removes itself,
+	 * so nothing with our prefix stays after uninstall (QUALITY §3.1). A run still in progress keeps its row and the group.
 	 */
 	private static function forget_group(): void {
 		global $wpdb;
 		if ( ! self::action_scheduler_loaded() ) {
 			return;
 		}
-		$query = array(
-			'group'    => self::GROUP,
-			'per_page' => 100,
-		);
-		$store = \ActionScheduler::store();
-		for ( $batches = 0; $batches < 100; $batches++ ) {
-			$ids = as_get_scheduled_actions( $query, 'ids' );
-			if ( ! $ids ) {
-				break;
-			}
-			foreach ( $ids as $id ) {
-				$store->delete_action( (string) $id );
-			}
+		// One status per query: without a status Action Scheduler matches every row, in-progress ones included.
+		// The values are ActionScheduler_Store::STATUS_COMPLETE, STATUS_FAILED and STATUS_CANCELED.
+		foreach ( array( 'complete', 'failed', 'canceled' ) as $status ) {
+			self::delete_group_actions_with_status( $status );
 		}
 		// Direct query: Action Scheduler has no call to remove a group.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -150,6 +141,29 @@ final class Jobs {
 				self::GROUP
 			)
 		);
+	}
+
+	/**
+	 * Deletes up to 100 batches of 100 of our actions with one status.
+	 *
+	 * @param string $status Action Scheduler status.
+	 */
+	private static function delete_group_actions_with_status( string $status ): void {
+		$query = array(
+			'group'    => self::GROUP,
+			'status'   => $status,
+			'per_page' => 100,
+		);
+		$store = \ActionScheduler::store();
+		for ( $batches = 0; $batches < 100; $batches++ ) {
+			$ids = as_get_scheduled_actions( $query, 'ids' );
+			if ( ! $ids ) {
+				return;
+			}
+			foreach ( $ids as $id ) {
+				$store->delete_action( (string) $id );
+			}
+		}
 	}
 
 	/**
