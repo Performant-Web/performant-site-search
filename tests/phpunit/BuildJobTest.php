@@ -324,8 +324,13 @@ class BuildJobTest extends WP_UnitTestCase {
 		}
 	}
 
+	/**
+	 * Queues posts as if saved during the build, due 100 seconds later, so the
+	 * current batches do not pick them up and the test can check they wait.
+	 *
+	 * @param int[] $ids Post IDs.
+	 */
 	private function queue_later( array $ids ): void {
-		global $wpdb;
 		global $wpdb;
 		Queue::add( Queue::POST, $ids );
 		$in = implode( ',', array_map( 'intval', $ids ) );
