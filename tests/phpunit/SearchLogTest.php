@@ -145,10 +145,22 @@ class SearchLogTest extends WP_UnitTestCase {
 		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- WordPress's hook.
 		$this->assertNotFalse( has_action( 'admin_init', array( \Performant\SiteSearch\Lifecycle::class, 'add_privacy_text' ) ) );
 		// WordPress accepts the text only in the admin once admin_init has run; running the whole hook would call home.
-		set_current_screen( 'dashboard' );
-		$GLOBALS['wp_actions']['admin_init'] = 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride
-		\Performant\SiteSearch\Lifecycle::add_privacy_text();
-		$found = array_column( \WP_Privacy_Policy_Content::get_suggested_policy_text(), 'plugin_name' );
-		$this->assertContains( 'Performant Site Search', $found );
+		$had_admin_init = isset( $GLOBALS['wp_actions']['admin_init'] );
+		$was_admin_init = $GLOBALS['wp_actions']['admin_init'] ?? null;
+		$was_screen     = $GLOBALS['current_screen'] ?? null;
+		try {
+			set_current_screen( 'dashboard' );
+			$GLOBALS['wp_actions']['admin_init'] = 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride
+			\Performant\SiteSearch\Lifecycle::add_privacy_text();
+			$found = array_column( \WP_Privacy_Policy_Content::get_suggested_policy_text(), 'plugin_name' );
+			$this->assertContains( 'Performant Site Search', $found );
+		} finally {
+			if ( $had_admin_init ) {
+				$GLOBALS['wp_actions']['admin_init'] = $was_admin_init; // phpcs:ignore WordPress.WP.GlobalVariablesOverride
+			} else {
+				unset( $GLOBALS['wp_actions']['admin_init'] );
+			}
+			$GLOBALS['current_screen'] = $was_screen; // phpcs:ignore WordPress.WP.GlobalVariablesOverride
+		}
 	}
 }

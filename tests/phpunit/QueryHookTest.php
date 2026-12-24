@@ -48,6 +48,8 @@ class QueryHookTest extends WP_UnitTestCase {
 		Tables::drop_all();
 		Tables::ensure();
 		update_option( 'perfsearch_db_version', 1 );
+		// Counts start off in every test: a setting left in the object cache by counts_on() would leak.
+		delete_option( 'perfsearch_settings' );
 		$this->ids = perfsearch_lab_create_fixture();
 		global $wpdb;
 		$indexer = new Indexer( 0, Extractor::skip_terms() );
@@ -67,6 +69,7 @@ class QueryHookTest extends WP_UnitTestCase {
 		remove_filter( 'query', array( $this, 'watch' ) );
 		Tables::drop_all();
 		delete_option( 'perfsearch_db_version' );
+		delete_option( 'perfsearch_settings' );
 		delete_option( State::OPTION );
 		parent::tear_down();
 	}
@@ -495,14 +498,45 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->assertSame( 'ready', $state['index'] );
 	}
 
+	/**
+	 * Makes the counts statement fail.
+	 */
+	private function break_counts(): void {
+		add_filter(
+			'query',
+			function ( $sql ) {
+				return false !== strpos( $sql, 'INSERT INTO ' . Tables::name( 'log' ) ) ? 'SELECT nope FROM nowhere' : $sql;
+			}
+		);
+	}
+
+	public function test_failed_count_logs_one_event_an_hour() {
+		$this->counts_on();
+		$logged = count( Events::recent( 100, 'failure' ) );
+		$this->break_counts();
+		$this->assertSame( array( 1, 3 ), $this->sorted( $this->rows( '/?s=sourdough' ) ) );
+		$events = Events::recent( 100, 'failure' );
+		$this->assertCount( $logged + 1, $events );
+		$this->assertContains( 'search', array_column( $events, 'type' ) );
+		$this->assertSame( array( 1, 3 ), $this->sorted( $this->rows( '/?s=sourdough' ) ) );
+		$this->assertCount( $logged + 1, Events::recent( 100, 'failure' ) );
+		$this->set_state( array( 'search_logged_at' => time() - QueryHook::LOG_EVERY - 1 ) );
+		$this->assertSame( array( 1, 3 ), $this->sorted( $this->rows( '/?s=sourdough' ) ) );
+		$this->assertCount( $logged + 2, Events::recent( 100, 'failure' ) );
+	}
+
 	public function test_missing_log_table_pauses_counting() {
 		$this->counts_on();
+		$logged = count( Events::recent( 100, 'failure' ) );
 		global $wpdb;
 		$wpdb->query( 'DROP TABLE ' . Tables::name( 'log' ) );
 		$this->assertSame( array( 1, 3 ), $this->rows( '/?s=sourdough' ) );
 		$state = State::get();
 		$this->assertTrue( $state['log_missing'] );
 		$this->assertSame( 'ready', $state['index'] );
+		$events = Events::recent( 100, 'failure' );
+		$this->assertCount( $logged + 1, $events );
+		$this->assertContains( 'search', array_column( $events, 'type' ) );
 		$this->ours = array();
 		$this->rows( '/?s=sourdough' );
 		foreach ( $this->ours as $sql ) {
@@ -516,5 +550,12 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->ours = array();
 		$this->rows( '/?s=sourdough' );
 		$this->assertLessThanOrEqual( 6, count( $this->ours ) );
+	}
+
+	public function test_query_budget_with_counts_off() {
+		$this->rows( '/?s=sourdough' );
+		$this->ours = array();
+		$this->rows( '/?s=sourdough' );
+		$this->assertLessThanOrEqual( 5, count( $this->ours ) );
 	}
 }
