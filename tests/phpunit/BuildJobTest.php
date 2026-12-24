@@ -95,11 +95,14 @@ class BuildJobTest extends WP_UnitTestCase {
 	}
 
 	public function test_builds_only_searchable_posts() {
-		$ids = $this->posts( 12 );
-		self::factory()->post->create( array( 'post_status' => 'draft' ) );
-		self::factory()->post->create( array( 'post_password' => 'x' ) );
-		self::factory()->post->create( array( 'post_status' => 'private' ) );
-		self::factory()->post->create( array( 'post_status' => 'trash' ) );
+		$this->posts( 12 );
+		$hidden = array(
+			self::factory()->post->create( array( 'post_status' => 'draft' ) ),
+			self::factory()->post->create( array( 'post_password' => 'x' ) ),
+			self::factory()->post->create( array( 'post_status' => 'private' ) ),
+			self::factory()->post->create( array( 'post_status' => 'trash' ) ),
+		);
+
 		$fired = array();
 		add_action(
 			'perfsearch_index_built',
@@ -119,6 +122,21 @@ class BuildJobTest extends WP_UnitTestCase {
 		$this->assertSame( array( 12 ), $fired );
 		$this->assertCount( 1, Events::recent( 10, 'event' ) );
 		$this->assertContains( (int) get_option( 'default_category' ), $state['skip_terms'] );
+		$this->assertSame( array(), $this->postings_of( $hidden ), 'Hidden posts must get no postings rows.' );
+		$build = Events::recent( 1, 'event' )[0];
+		$this->assertSame( array( 'build', 12 ), array( $build['type'], $build['data']['posts'] ) );
+	}
+
+	/**
+	 * The post IDs, of the given list, that have at least one postings row.
+	 *
+	 * @param int[] $post_ids Post IDs.
+	 * @return int[]
+	 */
+	private function postings_of( array $post_ids ): array {
+		global $wpdb;
+		$in = implode( ',', array_map( 'intval', $post_ids ) );
+		return array_map( 'intval', $wpdb->get_col( 'SELECT DISTINCT post_id FROM ' . Tables::name( 'postings' ) . " WHERE post_id IN ($in)" ) );
 	}
 
 	public function test_max_posts_keeps_highest_ids() {
@@ -128,6 +146,28 @@ class BuildJobTest extends WP_UnitTestCase {
 		$this->run_job();
 		rsort( $ids );
 		$this->assertSame( array_slice( $ids, 0, 10 ), $this->docs() );
+	}
+
+	public function test_skipped_category_stays_out_of_terms() {
+		global $wpdb;
+		$breakfast = self::factory()->category->create( array( 'name' => 'Breakfast' ) );
+		$post      = self::factory()->post->create( array( 'post_title' => 'Sourdough bread' ) );
+		wp_set_post_categories( $post, array( (int) get_option( 'default_category' ), $breakfast ) );
+
+		BuildJob::request();
+		$this->run_job();
+
+		$terms    = Tables::name( 'terms' );
+		$postings = Tables::name( 'postings' );
+		$this->assertSame( 0, (int) $wpdb->get_var( "SELECT COUNT(*) FROM $terms WHERE term = 'uncategorized'" ) );
+		$this->assertSame( 1, (int) $wpdb->get_var( "SELECT COUNT(*) FROM $terms WHERE term = 'breakfast'" ) );
+		$in_terms = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT COUNT(*) FROM $postings p INNER JOIN $terms t ON t.term_id = p.term_id WHERE t.term = 'breakfast' AND p.tf_terms > 0 AND p.post_id = %d",
+				$post
+			)
+		);
+		$this->assertSame( 1, (int) $in_terms );
 	}
 
 	public function test_batches_of_100() {
@@ -141,6 +181,9 @@ class BuildJobTest extends WP_UnitTestCase {
 		$s = State::get();
 		$this->assertSame( array( 200, $ids[199] ), array( $s['build_done'], $s['build_cursor'] ) );
 		$this->assertSame( 'more', $this->batch( $id ) );
+		// Four walk batches, not three (100, 100, 50): batch 3 indexes 201–250 and returns 'more'; batch 4
+		// finds no post, which ends the cursor walk (SPEC F1: the walk ends when the next query finds no post),
+		// so build_done stays 250 and the catch-up finishes on batch 5.
 		$this->assertSame( 250, State::get()['build_done'] );
 		$this->assertSame( 'more', $this->batch( $id ) );
 		$this->assertSame( 'done', $this->batch( $id ) );
@@ -174,8 +217,12 @@ class BuildJobTest extends WP_UnitTestCase {
 		$s = State::get();
 		$this->assertSame( 'stopped', $s['index'] );
 		$this->assertSame( 'build_failed', $s['stopped_by'] );
-		$this->assertNotEmpty( $s['last_error']['text'] );
+		$this->assertStringContainsString( '…', $s['last_error']['text'] );
+		$this->assertStringNotContainsString( 'nonexistent_table_x', $s['last_error']['text'] );
 		$this->assertCount( 3, Events::recent( 10, 'failure' ) );
+		foreach ( Events::recent( 10, 'failure' ) as $failure ) {
+			$this->assertStringNotContainsString( 'nonexistent_table_x', wp_json_encode( $failure ) );
+		}
 	}
 
 	public function test_missing_table_stops_at_once_and_a_new_request_recovers() {
