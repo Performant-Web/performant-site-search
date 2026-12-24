@@ -291,4 +291,61 @@ class ScreenTest extends WP_UnitTestCase {
 			$this->assertSame( Extractor::eligible_types(), Extractor::indexed_types() );
 		}
 	}
+
+	private function log_row( string $day, string $text, int $searches, int $zero = 0 ): void {
+		global $wpdb;
+		$wpdb->insert(
+			Tables::name( 'log' ),
+			array(
+				'day'        => $day,
+				'query_hash' => md5( $text ),
+				'query'      => $text,
+				'searches'   => $searches,
+				'zero'       => $zero,
+			)
+		);
+	}
+
+	private function searches(): string {
+		$_GET['tab'] = 'searches';
+		return $this->visit();
+	}
+
+	public function test_searches_tab_states() {
+		$html = $this->searches();
+		$this->assertStringContainsString( 'Search counts are off. Switch them on to see what visitors look for and what they don&#039;t find.', $html );
+		$this->assertStringContainsString( 'name="offer" value="count"', $html );
+
+		$this->log_row( gmdate( 'Y-m-d' ), 'bred', 1, 1 );
+		$html = $this->searches();
+		$this->assertStringContainsString( 'Search counts are off. Nothing new is being counted.', $html );
+		$this->assertStringContainsString( 'data-perfsearch-action="clear-log"', $html );
+
+		global $wpdb;
+		$wpdb->query( 'TRUNCATE TABLE ' . Tables::name( 'log' ) );
+		update_option( 'perfsearch_settings', array( 'log' => true ) );
+		$this->assertStringContainsString( 'No searches counted yet.', $this->searches() );
+
+		$this->set_state( array( 'index' => 'stopped' ) );
+		$this->assertStringContainsString( 'Searches are only counted while this plugin&#039;s search is on.', $this->searches() );
+	}
+
+	public function test_searches_tab_lists_and_periods() {
+		update_option( 'perfsearch_settings', array( 'log' => true ) );
+		$today = gmdate( 'Y-m-d' );
+		$this->log_row( $today, 'sourdough bread', 3 );
+		$this->log_row( $today, 'bred', 1, 1 );
+		$this->log_row( gmdate( 'Y-m-d', time() - 7 * DAY_IN_SECONDS ), 'old news', 2 );
+
+		$html = $this->searches();
+		$this->assertMatchesRegularExpression( '/Most searched.*sourdough bread.*bred.*Found nothing.*bred/s', $html );
+		$this->assertStringContainsString( 'old news', $html );
+		$this->assertStringContainsString( 'aria-current="page">Last 30 days', $html );
+
+		$_GET['days'] = '7';
+		$html         = $this->searches();
+		unset( $_GET['days'] );
+		$this->assertStringNotContainsString( 'old news', $html );
+		$this->assertStringContainsString( 'aria-current="page">Last 7 days', $html );
+	}
 }
