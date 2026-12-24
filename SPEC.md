@@ -515,6 +515,19 @@ The queries a handled search runs on our tables, in order, at most one of each: 
 | Our screen | 12 queries of ours or fewer on any tab; `assets/admin.js` at most 5 KB gzipped; under 300 ms (nightly) | large fixture; the build's asset-size check |
 | Autoloaded options | the two autoloaded values together under 1,500 bytes with 30 post types listed | autoload test (STANDARDS §4.3) |
 
+**Measured index size (2026-12-24, WordPress 7.2, MariaDB 10.11.20).** Not the factory's large fixture, which is not in this repository or the factory checkout: 10,002 published posts (10,000 generated, plus the two default posts) with 200 words of synthetic body text each, drawn from an 8,000-word vocabulary with a Zipf-like skew (seeded, so repeatable). No products: WooCommerce is not installed on the dev stack. `wp performant-search build` finished in 49 seconds (the event log's build entry) and `status` reported `state` `ready`, `posts` 10002, `words` 18057, `queue` 0, `size_mb` 188.31. Rows are exact counts; megabytes are the database's table statistics (bytes ÷ 1,048,576):
+
+| Table | Rows | MB |
+| --- | --- | --- |
+| `docs` | 10,002 | 0.45 |
+| `terms` | 18,057 | 1.98 |
+| `trigrams` | 80,842 | 4.52 |
+| `postings` | 1,812,824 | 181.31 |
+| `queue` | 0 | 0.03 |
+| `log` | 0 | 0.02 |
+
+The caps of §9 hold: 50,000 posts (10,002 indexed), 500,000 words (18,057), 3,000 different words a post (at most 200 here). Postings are about 181 a post at 200 words, so the size of `postings` grows roughly with the words in each post; a fixture of long posts is needed to test the 3,000-word cap and to size a large site. The release gate's run on the factory large fixture (QUALITY §4) replaces these figures when it is available.
+
 ## 11. Compatibility
 
 - Versions: the `PRODUCTION_PROFILE.md` floors and matrix.
@@ -591,7 +604,7 @@ Edge cases to test, each with its expected result: a search of one character ("a
 
 ## 15. Open questions
 
-1. **The index's real size.** Rows and megabytes per table on the large fixture were not measured for this spec. *The developer records them in milestone 1 (in §10) and confirms the caps of §9 against them.*
+1. **The index's real size. Answered.** Rows and megabytes of each table are recorded in §10 (2026-12-24, on a synthetic 10,000-post corpus of 200-word posts; the factory's large fixture was not available to the developer). The caps of §9 hold on that corpus; the release gate's large-fixture run is still the figure of record.
 2. **WooCommerce's stored value for "hidden from search". Answered.** In WooCommerce 11.4.1 (the latest stable tag, read on GitHub on 2026-12-24; the dev stack could not install WooCommerce, so the dev stack's copy was not read), `WC_Product_Data_Store_CPT::update_visibility()` (`plugins/woocommerce/includes/data-stores/class-wc-product-data-store-cpt.php`, called from `create()` and `update()`) writes the terms: catalog visibility "Hidden" stores the `product_visibility` terms `exclude-from-search` and `exclude-from-catalog`, "Shop only" (`catalog`) stores `exclude-from-search`, and "Search results only" stores `exclude-from-catalog`. The §8 rule stands; WooCommerce's source, not the third-party page of §16, is the authority.
 3. **WooCommerce's `orderby` on a product search. Answered.** In `WC_Query` (`includes/class-wc-query.php`) `pre_get_posts()` is hooked on `pre_get_posts` at the default priority 10, so it runs before our 100. For a search (`?s=…&post_type=product`) it only adds a `NOT IN` `tax_query` on the `exclude-from-search` term and leaves `orderby` alone, and `product_query()` (which calls `get_catalog_ordering_args()`) runs for the shop page, product archives and taxonomies, where a search with no `orderby` gets `relevance` (`has_positive_search_terms()`), which §8 F3 already turns into `post__in`. A shopper's choice such as `price` is kept: WooCommerce orders by it in `posts_clauses`. The priority of 100 and the F3 rule stand. (Read on WooCommerce's trunk, 2026-12-20; the dev image's copy could not be installed in that session.)
 4. **The default block theme used in tests. Answered.** Twenty Twenty-Five (`twentytwentyfive`, version 1.6), the newest default block theme in the dev image's "most-common" WordPress, read with `wp theme list` on WordPress 7.2 (2026-12-20). §11 names it.
