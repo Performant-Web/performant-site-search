@@ -182,4 +182,20 @@ class JobsTest extends WP_UnitTestCase {
 		Jobs::unschedule_all();
 		$this->assertCount( 0, as_get_scheduled_actions( $query, 'ids' ) );
 	}
+
+	public function test_unschedule_all_leaves_no_action_scheduler_group_of_ours() {
+		global $wpdb;
+		if ( ! function_exists( 'as_schedule_single_action' ) || ! did_action( 'action_scheduler_init' ) ) {
+			$this->markTestSkipped( 'Action Scheduler (WooCommerce) is not loaded.' );
+		}
+		Jobs::use_runner( 'action-scheduler' );
+		Jobs::register( 'x', array( 'callback' => '__return_false' ) );
+		$this->assertTrue( Jobs::start( 'x' ) );
+		$groups = $wpdb->prefix . 'actionscheduler_groups';
+		$this->assertSame( 1, (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$groups} WHERE slug = %s", Jobs::GROUP ) ) );
+
+		Jobs::unschedule_all();
+
+		$this->assertSame( 0, (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$groups} WHERE slug = %s", Jobs::GROUP ) ) );
+	}
 }
