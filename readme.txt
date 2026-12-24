@@ -86,6 +86,9 @@ The header says: "The build has not moved for <minutes> minutes. Background task
 
 The index is not ready, so WordPress's own search answers instead of ours. The header gives the reason, for example: "The index is not built, so WordPress's own search is in use." or "One of the plugin's tables was missing, so WordPress's own search is in use. Build the index again to restore it." "Build index" restores it.
 
+= Does it work on a multisite network? =
+Yes. Each site has its own tables, settings and index. A new site is set up and indexed when it is created, and its data is removed when the site is deleted. A site that existed before network activation is set up the first time its Site Search screen is opened or a WP-CLI command of ours runs there.
+
 = Is there a limit? =
 
 Yes: 50,000 posts and 500,000 words in the dictionary. The filters `perfsearch_max_posts` and `perfsearch_max_terms` change them.
@@ -116,6 +119,7 @@ The index holds words from published posts that any visitor can already read, in
 
 = 0.1.0 =
 * In development.
+* Multisite: a new site gets its own tables and index, a deleted site loses them, and a site that existed before network activation is set up on first use (SPEC §11).
 * Activation creates the index tables and starts the first build, with no notice and no outside request; deactivating stops the background jobs and keeps everything; deleting the plugin removes its tables, settings and jobs, keeping settings and counts only when asked (SPEC §14).
 * Copy diagnostics at the foot of the screen and a Performant Site Search section in Site Health → Info: states and sizes, never a search text (SPEC §8 F6, CORE C8).
 * Search counts: when switched on, each search of the site's search page adds to a per-day count of its words, with no IP, user, cookie or time of day; plus the privacy-policy text (SPEC §8 F5).

@@ -148,7 +148,7 @@ class LifecycleTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * With three sites set up, nothing of ours is left on any of them.
+	 * With three sites set up and one never set up, nothing of ours is left on any of them.
 	 *
 	 * @group ms-required
 	 */
@@ -165,6 +165,8 @@ class LifecycleTest extends WP_UnitTestCase {
 			update_option( 'perfsearch_settings', array() );
 			restore_current_blog();
 		}
+		// A fourth site that was never set up.
+		$ids[] = self::factory()->blog->create();
 		Lifecycle::uninstall();
 		foreach ( $ids as $id ) {
 			switch_to_blog( $id );
@@ -173,5 +175,72 @@ class LifecycleTest extends WP_UnitTestCase {
 			restore_current_blog();
 		}
 		unset( $wpdb );
+	}
+
+	/**
+	 * Makes the site hooks act as they do when the plugin is network-active.
+	 */
+	private function network_hooks(): void {
+		add_action( 'wp_initialize_site', array( Lifecycle::class, 'site_added' ), 100 );
+		add_action( 'wp_uninitialize_site', array( Lifecycle::class, 'site_removed' ) );
+		$this->temp_filters_off();
+	}
+
+	private function temp_filters_off(): void {
+		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
+		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
+	}
+
+	/**
+	 * A new site gets six tables, the version and a build; a deleted one loses them, "Keep" or not.
+	 *
+	 * @group ms-required
+	 */
+	public function test_new_site_is_set_up_and_deleted_site_is_cleaned() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		$this->network_hooks();
+		$site = wp_insert_site( array( 'domain' => 'new.example.org', 'path' => '/', 'title' => 'New' ) );
+		$this->assertIsInt( $site );
+		switch_to_blog( $site );
+		$this->assertSame( array(), Tables::missing() );
+		$this->assertSame( '1', get_option( 'perfsearch_db_version' ) );
+		$this->assertSame( 'building', State::get()['index'] );
+		update_option( Lifecycle::KEEP_OPTION, 1 );
+		restore_current_blog();
+
+		$main_docs = $GLOBALS['wpdb']->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) );
+		wp_delete_site( $site );
+		$this->assertSame( $main_docs, $GLOBALS['wpdb']->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) ) );
+		$prefix = $GLOBALS['wpdb']->get_blog_prefix( $site );
+		foreach ( Tables::ALL as $short ) {
+			$this->assertNull( $GLOBALS['wpdb']->get_var( $GLOBALS['wpdb']->prepare( 'SHOW TABLES LIKE %s', $prefix . 'perfsearch_' . $short ) ) );
+		}
+	}
+
+	/**
+	 * An older site does nothing until maybe_setup_site() runs there.
+	 *
+	 * @group ms-required
+	 */
+	public function test_older_site_is_set_up_on_first_use() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		// A site created before network activation: our hooks weren't there.
+		remove_action( 'wp_initialize_site', array( Lifecycle::class, 'site_added' ), 100 );
+		$id = self::factory()->blog->create();
+		switch_to_blog( $id );
+		// Table DDL commits, so a reused blog id can carry rows from an earlier test.
+		Tables::drop_all();
+		delete_option( 'perfsearch_db_version' );
+		wp_cache_flush();
+		$this->assertFalse( get_option( 'perfsearch_db_version', false ) );
+		Lifecycle::maybe_setup_site();
+		$this->assertSame( array(), Tables::missing() );
+		$this->assertSame( 'building', State::get()['index'] );
+		Lifecycle::maybe_setup_site();
+		restore_current_blog();
 	}
 }

@@ -48,6 +48,16 @@ final class Plugin {
 			Watcher::register();
 		}
 
+		if ( is_multisite() ) {
+			if ( ! function_exists( 'is_plugin_active_for_network' ) ) {
+				require_once ABSPATH . 'wp-admin/includes/plugin.php';
+			}
+			if ( is_plugin_active_for_network( plugin_basename( PERFSEARCH_FILE ) ) ) {
+				add_action( 'wp_initialize_site', array( Lifecycle::class, 'site_added' ), 100 );
+				add_action( 'wp_uninitialize_site', array( Lifecycle::class, 'site_removed' ) );
+			}
+		}
+
 		add_action( 'before_woocommerce_init', array( self::class, 'declare_woocommerce' ) );
 
 		if ( defined( 'WP_CLI' ) && WP_CLI ) {

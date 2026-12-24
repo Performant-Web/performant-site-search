@@ -30,6 +30,7 @@ class ScreenTest extends WP_UnitTestCase {
 		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		Tables::drop_all();
 		Tables::ensure();
+		update_option( 'perfsearch_db_version', '1' );
 		delete_option( State::OPTION );
 		$ids     = perfsearch_lab_create_fixture();
 		$indexer = new Indexer( 0, Extractor::skip_terms() );
