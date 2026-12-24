@@ -40,6 +40,7 @@ final class Lifecycle {
 			return;
 		}
 		update_option( self::VERSION_OPTION, (string) self::DB_VERSION, true );
+		Jobs::daily( 'cleanup' );
 		BuildJob::request();
 	}
 

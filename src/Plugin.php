@@ -33,6 +33,7 @@ final class Plugin {
 
 		Jobs\BuildJob::register();
 		Jobs\IndexJob::register();
+		Jobs\CleanupJob::register();
 		// Outside the db_version check: a site whose tables failed can still ask for a build.
 		Rest::register();
 		if ( is_admin() ) {
