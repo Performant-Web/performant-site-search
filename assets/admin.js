@@ -119,9 +119,26 @@
 		}
 	}
 
+	function clearLog( button ) {
+		if ( ! window.confirm( 'Delete all search counts? This can\'t be undone.' ) ) {
+			return;
+		}
+		button.disabled = true;
+		api( { path: base + '/log/clear', method: 'POST' } ).then( function () {
+			window.location.reload();
+		}, function ( error ) {
+			fail( error );
+			button.disabled = false;
+		} );
+	}
+
 	function act( button ) {
 		if ( button.getAttribute( 'data-perfsearch-action' ) === 'copy-diagnostics' ) {
 			copyDiagnostics();
+			return;
+		}
+		if ( button.getAttribute( 'data-perfsearch-action' ) === 'clear-log' ) {
+			clearLog( button );
 			return;
 		}
 		var route = routes[ button.getAttribute( 'data-perfsearch-action' ) ];

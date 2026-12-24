@@ -152,7 +152,7 @@ final class Screen {
 		} elseif ( 'settings' === $tab ) {
 			SettingsTab::render( self::take_result() );
 		} else {
-			echo '<p>' . esc_html__( 'This tab is not ready yet.', 'performant-site-search' ) . '</p>';
+			SearchesTab::render();
 		}
 		self::diagnostics( $header, $sizes );
 		echo '</div>';
@@ -190,7 +190,7 @@ final class Screen {
 	public static function save(): void {
 		// phpcs:ignore WordPress.Security.NonceVerification -- process() checks the nonce first thing.
 		$post = wp_unslash( $_POST );
-		$tab  = isset( $post['tab'] ) && 'settings' === $post['tab'] ? 'settings' : 'overview';
+		$tab  = isset( $post['tab'] ) && in_array( $post['tab'], array( 'settings', 'searches' ), true ) ? $post['tab'] : 'overview';
 		self::process( $post );
 		wp_safe_redirect( self::url( $tab ) );
 		exit;

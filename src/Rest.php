@@ -84,6 +84,13 @@ final class Rest {
 			)
 		);
 		Routes::route(
+			'/log/clear',
+			array(
+				'methods'  => WP_REST_Server::CREATABLE,
+				'callback' => array( self::class, 'clear_log' ),
+			)
+		);
+		Routes::route(
 			'/test',
 			array(
 				'methods'  => WP_REST_Server::READABLE,
@@ -241,6 +248,19 @@ final class Rest {
 			'keep_data'     => Settings::keep_data(),
 			'build_started' => $started,
 		);
+	}
+
+	/**
+	 * POST /log/clear: empties the search counts (SPEC F5).
+	 *
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function clear_log() {
+		$error = SearchLog::clear();
+		if ( is_wp_error( $error ) ) {
+			return Routes::error( 'perfsearch_db', State::redact( $error->get_error_message() ), 500 );
+		}
+		return new WP_REST_Response( array( 'cleared' => true ), 200 );
 	}
 
 	/**

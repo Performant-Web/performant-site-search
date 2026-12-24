@@ -103,6 +103,7 @@ class RestTest extends WP_UnitTestCase {
 			array( 'GET', '/test', array( 'q' => 'sourdough' ) ),
 			array( 'POST', '/build', array() ),
 			array( 'POST', '/settings', array() ),
+			array( 'POST', '/log/clear', array() ),
 		);
 		$admin  = get_current_user_id();
 		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
@@ -264,5 +265,23 @@ class RestTest extends WP_UnitTestCase {
 		$this->assertSame( 'perfsearch_search_failed', $response->get_data()['code'] );
 		$this->assertStringStartsWith( 'The search failed: ', $response->get_data()['message'] );
 		$this->assertSame( 0, State::get()['search_failures'] );
+	}
+
+	public function test_log_clear_empties_the_table() {
+		global $wpdb;
+		$wpdb->insert(
+			Tables::name( 'log' ),
+			array(
+				'day'        => gmdate( 'Y-m-d' ),
+				'query_hash' => md5( 'bred' ),
+				'query'      => 'bred',
+				'searches'   => 1,
+				'zero'       => 1,
+			)
+		);
+		$response = $this->request( 'POST', '/log/clear' );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'cleared' => true ), $response->get_data() );
+		$this->assertSame( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'log' ) ) );
 	}
 }
