@@ -28,6 +28,9 @@ final class Plugin {
 		}
 		self::$booted = true;
 
+		// Before the db_version check below: an upgrade may change what that check finds.
+		Lifecycle::maybe_upgrade();
+
 		Jobs\BuildJob::register();
 		Jobs\IndexJob::register();
 		// Outside the db_version check: a site whose tables failed can still ask for a build.

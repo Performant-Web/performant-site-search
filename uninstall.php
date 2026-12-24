@@ -1,6 +1,7 @@
 <?php
 /**
- * Uninstall. Nothing is stored yet; each component that stores data adds its cleanup here (SPEC §14).
+ * Uninstall: drops our tables and deletes our options and jobs, keeping settings, counts and the event log
+ * only when "Keep settings and search counts" is on (SPEC §14).
  *
  * @package Performant\SiteSearch
  */
@@ -10,3 +11,8 @@
 if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 	exit;
 }
+
+require_once __DIR__ . '/src/Autoloader.php';
+Performant\SiteSearch\Autoloader::register( __DIR__ . '/src' );
+
+Performant\SiteSearch\Lifecycle::uninstall();
