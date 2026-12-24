@@ -103,20 +103,24 @@ class RankerTest extends WP_UnitTestCase {
 
 	public function test_all_words_then_any_word() {
 		$both = $this->index( 'Apple pie', 'apple and pear' );
-		$one  = $this->index( 'Apple tart', 'x' );
-		$two  = $this->index( 'Pear tart', 'y' );
 		$r    = $this->rank( array( $this->match( 'apple' ), $this->match( 'pear' ) ) );
 		$this->assertSame( 'all', $r['mode'] );
 		$this->assertSame( array( $both ), $this->ids( $r ) );
 
-		$this->index( 'Unrelated', 'z' );
 		global $wpdb;
 		$wpdb->query( 'DELETE FROM ' . Tables::name( 'postings' ) . ' WHERE post_id = ' . (int) $both );
-		$r = $this->rank( array( $this->match( 'apple' ), $this->match( 'pear' ) ) );
+		// Whole-word apple in content only, at a low weight; pear only as a partial word, in the title and in content.
+		// The title match scores above the apple post, so a score-before-whole order would put it first and fail.
+		$whole_apple  = $this->index( 'Tart', 'apple' );
+		$partial_pear = $this->index( 'Pear tart', 'y' );
+		$content_pear = $this->index( 'Plain', 'pear' );
+		$r            = $this->rank( array( $this->match( 'apple', 0.2 ), $this->match( 'pear', 1.0, false ) ) );
 		$this->assertSame( 'any', $r['mode'] );
-		$this->assertCount( 2, $r['rows'] );
-		$this->assertContains( $one, $this->ids( $r ) );
-		$this->assertContains( $two, $this->ids( $r ) );
+		$this->assertSame( array( $whole_apple, $partial_pear, $content_pear ), $this->ids( $r ) );
+		$this->assertSame( array( 1, 0, 0 ), array_column( $r['rows'], 'whole' ) );
+		$this->assertSame( array( 1, 1, 1 ), array_column( $r['rows'], 'matched' ) );
+		// Fixture guard: a score-first order must differ from the expected one, or the order assertion proves nothing.
+		$this->assertGreaterThan( $r['rows'][0]['score'], $r['rows'][1]['score'] );
 	}
 
 	public function test_whole_before_partial() {
@@ -161,6 +165,7 @@ class RankerTest extends WP_UnitTestCase {
 	}
 
 	public function test_failure_is_an_error() {
+		$this->expectOutputString( '' );
 		$this->index( 'Soup', 'soup' );
 		$match = $this->match( 'soup' );
 		add_filter( 'query', fn( $sql ) => str_starts_with( $sql, 'SELECT r.post_id' ) ? 'SELECT FROM nowhere' : $sql );
