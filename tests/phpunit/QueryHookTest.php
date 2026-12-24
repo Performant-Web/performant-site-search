@@ -369,4 +369,80 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->assertNotContains( 'Shop knife', $titles );
 		$this->assertCount( 3, $titles );
 	}
+
+	private function counts_on(): void {
+		update_option( 'perfsearch_settings', array( 'log' => true ) );
+	}
+
+	private function log_rows(): array {
+		global $wpdb;
+		return $wpdb->get_results( 'SELECT * FROM ' . Tables::name( 'log' ), ARRAY_A );
+	}
+
+	public function test_counts_off_records_nothing() {
+		$this->rows( '/?s=sourdough' );
+		$this->assertSame( array(), $this->log_rows() );
+	}
+
+	public function test_counts_on_records_a_visitor_search() {
+		$this->counts_on();
+		$this->rows( '/?s=sourdough' );
+		$this->rows( '/?s=bred' );
+		$rows = wp_list_pluck( $this->log_rows(), 'zero', 'query' );
+		$this->assertArrayHasKey( 'sourdough', $rows );
+		$this->assertArrayHasKey( 'bred', $rows );
+	}
+
+	public function test_counts_skip_admins_pages_feeds_and_secondary_queries() {
+		$this->counts_on();
+		$admin = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $admin );
+		$this->rows( '/?s=sourdough' );
+		wp_set_current_user( 0 );
+		$this->rows( '/?s=sourdough&paged=2' );
+		$this->rows( '/?s=sourdough&feed=rss2' );
+		add_filter( 'perfsearch_handle_query', '__return_true' );
+		new WP_Query( array( 's' => 'sourdough' ) );
+		remove_filter( 'perfsearch_handle_query', '__return_true' );
+		$this->assertSame( array(), $this->log_rows() );
+	}
+
+	public function test_failing_counts_statement_keeps_results() {
+		$this->counts_on();
+		add_filter(
+			'query',
+			function ( $sql ) {
+				return false !== strpos( $sql, 'INSERT INTO ' . Tables::name( 'log' ) ) ? 'SELECT nope FROM nowhere' : $sql;
+			}
+		);
+		$this->assertSame( array( 1, 3 ), $this->rows( '/?s=sourdough' ) );
+		global $wp_query;
+		$this->assertNotSame( array( 0 ), $wp_query->get( 'post__in' ) );
+		$state = State::get();
+		$this->assertSame( 0, $state['search_failures'] );
+		$this->assertSame( 'ready', $state['index'] );
+	}
+
+	public function test_missing_log_table_pauses_counting() {
+		$this->counts_on();
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'log' ) );
+		$this->assertSame( array( 1, 3 ), $this->rows( '/?s=sourdough' ) );
+		$state = State::get();
+		$this->assertTrue( $state['log_missing'] );
+		$this->assertSame( 'ready', $state['index'] );
+		$this->ours = array();
+		$this->rows( '/?s=sourdough' );
+		foreach ( $this->ours as $sql ) {
+			$this->assertStringNotContainsString( 'INSERT INTO ' . Tables::name( 'log' ), $sql );
+		}
+	}
+
+	public function test_query_budget_with_counts_on() {
+		$this->counts_on();
+		$this->rows( '/?s=sourdough' );
+		$this->ours = array();
+		$this->rows( '/?s=sourdough' );
+		$this->assertLessThanOrEqual( 6, count( $this->ours ) );
+	}
 }
