@@ -61,6 +61,21 @@ final class Lifecycle {
 	}
 
 	/**
+	 * Registers the privacy-policy text (CORE C13): what the search counts keep.
+	 */
+	public static function add_privacy_text(): void {
+		if ( ! function_exists( 'wp_add_privacy_policy_content' ) ) {
+			return;
+		}
+		wp_add_privacy_policy_content(
+			'Performant Site Search',
+			wp_kses_post(
+				'<p>' . __( "When search counts are switched on in Settings → Site Search, this site keeps the words typed into its search box and how many times each was searched, per day, for 90 days. It keeps no IP address, user, cookie, session or time of day, so a count can't be tied to a person. A search that looks like an email address or a phone number is not kept. Search counts are off unless the site's owner switches them on.", 'performant-site-search' ) . '</p>'
+			)
+		);
+	}
+
+	/**
 	 * Stops the jobs and frees the lock. Tables and options stay, so WordPress's own search answers again at once.
 	 */
 	public static function deactivate(): void {

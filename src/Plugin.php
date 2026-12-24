@@ -36,6 +36,7 @@ final class Plugin {
 		Jobs\CleanupJob::register();
 		// Outside the db_version check: a site whose tables failed can still ask for a build.
 		Rest::register();
+		add_action( 'admin_init', array( Lifecycle::class, 'add_privacy_text' ) );
 		if ( is_admin() ) {
 			Admin\Screen::register();
 			Core\Diagnostics::register();

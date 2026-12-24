@@ -53,6 +53,69 @@ final class QueryHook {
 			self::clear_failures();
 		}
 		self::apply( $query, array_map( 'intval', wp_list_pluck( $result['rows'], 'id' ) ) );
+		self::count_search( $query, $text, $state, 0 === $result['total'] );
+	}
+
+	/**
+	 * F5: adds a handled search of the site's own search page to today's counts, when counts are on.
+	 *
+	 * @param WP_Query             $query The query.
+	 * @param string               $text  Its "s".
+	 * @param array<string, mixed> $state The state that was read.
+	 * @param bool                 $zero  Whether we found nothing.
+	 */
+	private static function count_search( WP_Query $query, string $text, array $state, bool $zero ): void {
+		if ( ! $query->is_main_query() || is_admin() || ! $query->is_search() || ! empty( $state['log_missing'] ) || ! SearchLog::enabled() ) {
+			return;
+		}
+		if ( (int) $query->get( 'paged' ) > 1 || $query->is_feed() || current_user_can( Core\Rest::capability() ) ) {
+			return;
+		}
+		$error = SearchLog::record( $text, $zero );
+		if ( $error ) {
+			self::record_count_failure( $error );
+		}
+	}
+
+	/**
+	 * The counts statement failed: the visitor keeps our results; the state and event log learn of it (SPEC F3).
+	 *
+	 * @param WP_Error $error The database's error.
+	 */
+	private static function record_count_failure( WP_Error $error ): void {
+		$missing   = Tables::missing();
+		$missing   = is_array( $missing ) ? $missing : array();
+		$message   = $error->get_error_message();
+		$essential = array_values( array_intersect( self::ESSENTIAL, $missing ) );
+		$log_event = false;
+
+		$saved = State::write(
+			static function ( array $current ) use ( $missing, $essential, $message, &$log_event ) {
+				if ( 'ready' !== $current['index'] ) {
+					return null;
+				}
+				$change = array( 'last_error' => State::error( $message ) );
+				$last   = (int) $current['search_logged_at'];
+				if ( ! $last || time() - $last >= self::LOG_EVERY ) {
+					$change['search_logged_at'] = time();
+					$log_event                  = true;
+				}
+				if ( $essential ) {
+					return $change + array(
+						'index'      => 'stopped',
+						'stopped_by' => 'table_missing',
+					);
+				}
+				if ( in_array( 'log', $missing, true ) ) {
+					$change['log_missing'] = true;
+				}
+				return $change;
+			}
+		);
+
+		if ( $log_event && is_array( $saved ) ) {
+			Events::failure( 'search', $message, array( 'fix' => 'Search counts are paused until the counts table is back.' ) );
+		}
 	}
 
 	/**
