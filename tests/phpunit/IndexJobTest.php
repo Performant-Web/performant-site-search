@@ -19,6 +19,7 @@ use Performant\SiteSearch\Queue;
 use Performant\SiteSearch\Searcher;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
+use Performant\SiteSearch\Watcher;
 use WP_UnitTestCase;
 
 require_once dirname( __DIR__ ) . '/fixtures/search/create.php';
@@ -34,6 +35,8 @@ class IndexJobTest extends WP_UnitTestCase {
 	 * @var array<int, int>
 	 */
 	private $ids = array();
+
+	const FAKE_TT = 987654;
 
 	public function set_up() {
 		parent::set_up();
@@ -68,6 +71,10 @@ class IndexJobTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
+		global $wpdb;
+		$wpdb->query( "DELETE FROM {$wpdb->term_relationships} WHERE term_taxonomy_id = " . self::FAKE_TT );
+		Jobs::use_runner( null );
+		Watcher::reset();
 		remove_all_filters( 'query' );
 		Lock::clear();
 		Tables::drop_all();
@@ -107,13 +114,85 @@ class IndexJobTest extends WP_UnitTestCase {
 		return (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = %d', $this->ids[ $row ] ) );
 	}
 
-	public function test_edited_post_is_reindexed() {
+	/**
+	 * The two runners of SPEC §12 F2.
+	 *
+	 * @return array<string, array<int, string>>
+	 */
+	public function runners(): array {
+		return array(
+			'wp-cron'          => array( 'wp-cron' ),
+			'action-scheduler' => array( 'action-scheduler' ),
+		);
+	}
+
+	private function use_runner( string $runner ): void {
+		if ( 'action-scheduler' === $runner && ( ! function_exists( 'as_schedule_single_action' ) || ! did_action( 'action_scheduler_init' ) ) ) {
+			$this->markTestSkipped( 'Action Scheduler is not loaded.' );
+		}
+		Jobs::use_runner( $runner );
+	}
+
+	/**
+	 * Runs on both job runners.
+	 *
+	 * @dataProvider runners
+	 * @param string $runner Runner name.
+	 */
+	public function test_edited_post_is_reindexed( string $runner ) {
+		$this->use_runner( $runner );
 		wp_update_post( array( 'ID' => $this->ids[6], 'post_title' => 'Winter stew' ) );
 		Queue::add( Queue::POST, array( $this->ids[6] ) );
 		$this->work();
 		$this->assertContains( 6, $this->found( 'stew' ) );
-		$this->assertSame( array(), array_diff( $this->found( 'soup' ), array( 5 ) ) );
+		$this->assertSame( array( 5 ), $this->found( 'soup' ) );
 		$this->assertSame( 0, Queue::stats()['count'] );
+	}
+
+	/**
+	 * Runs on both job runners.
+	 *
+	 * @dataProvider runners
+	 * @param string $runner Runner name.
+	 */
+	public function test_renamed_tag_is_reindexed_through_its_term_row( string $runner ) {
+		$this->use_runner( $runner );
+		Watcher::register();
+		$term = get_term_by( 'name', 'Baking', 'post_tag' );
+		$this->assertNotFalse( $term );
+		wp_update_term( $term->term_id, 'post_tag', array( 'name' => 'Patisserie' ) );
+		Watcher::flush();
+		$this->work();
+		$this->assertSame( array( 1, 2 ), $this->found( 'patisserie' ) );
+		$this->assertSame( array(), $this->found( 'baking' ) );
+		$this->assertSame( 0, Queue::stats()['count'] );
+	}
+
+	public function test_post_moved_to_an_unsearchable_type_leaves_the_index() {
+		Watcher::register();
+		$this->assertTrue( $this->indexed( 11 ) );
+		set_post_type( $this->ids[11], 'lab_note' );
+		Queue::add( Queue::POST, array( $this->ids[11] ) );
+		$this->work();
+		$this->assertFalse( $this->indexed( 11 ) );
+		$this->assertSame( array(), $this->found( 'flatbread' ) );
+	}
+
+	public function test_a_batch_works_100_rows() {
+		$ids = array();
+		for ( $i = 0; $i < 150; $i++ ) {
+			$ids[] = 900000 + $i;
+		}
+		Queue::add( Queue::POST, $ids );
+		$this->assertSame( 150, Queue::stats()['count'] );
+		IndexJob::batch( (string) Lock::take( 'index' ), microtime( true ) + 20 );
+		$this->assertSame( 50, Queue::stats()['count'] );
+	}
+
+	public function test_a_past_deadline_still_works_one_row() {
+		Queue::add( Queue::POST, array( 900001, 900002, 900003 ) );
+		IndexJob::batch( (string) Lock::take( 'index' ), microtime( true ) - 5 );
+		$this->assertSame( 2, Queue::stats()['count'] );
 	}
 
 	public function test_trashed_and_protected_posts_leave_the_index() {
@@ -127,10 +206,18 @@ class IndexJobTest extends WP_UnitTestCase {
 
 	public function test_deleted_post_leaves_postings() {
 		global $wpdb;
-		$id = $this->ids[1];
+		$id    = $this->ids[1];
+		$terms = Tables::name( 'terms' );
+		$sql   = "SELECT t.term, t.doc_count FROM $terms t JOIN " . Tables::name( 'postings' ) . " p ON p.term_id = t.term_id WHERE p.post_id = $id";
+		$was   = $wpdb->get_results( $sql, OBJECT_K );
+		$this->assertNotEmpty( $was );
 		wp_delete_post( $id, true );
 		Queue::add( Queue::POST, array( $id ) );
 		$this->work();
+		foreach ( $was as $word => $row ) {
+			$now = $wpdb->get_var( $wpdb->prepare( "SELECT doc_count FROM $terms WHERE term = %s", $word ) );
+			$this->assertSame( (int) $row->doc_count - 1, (int) $now, "doc_count of $word" );
+		}
 		$this->assertSame( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'postings' ) . " WHERE post_id = $id" ) );
 		$this->assertFalse( $this->indexed( 1 ) );
 	}
@@ -147,7 +234,7 @@ class IndexJobTest extends WP_UnitTestCase {
 
 	public function test_term_row_pages_through_posts() {
 		global $wpdb;
-		$tt  = 987654;
+		$tt  = self::FAKE_TT;
 		$ids = range( 1000, 2199 );
 		foreach ( array_chunk( $ids, 400 ) as $chunk ) {
 			$wpdb->query( "INSERT INTO {$wpdb->term_relationships} (object_id, term_taxonomy_id) VALUES (" . implode( ", $tt), (", $chunk ) . ", $tt)" );
@@ -163,13 +250,12 @@ class IndexJobTest extends WP_UnitTestCase {
 		}
 		$this->assertSame( array( 500, 500, 200 ), $counts );
 		$this->assertSame( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'queue' ) . ' WHERE kind = 2' ) );
-		$wpdb->query( "DELETE FROM {$wpdb->term_relationships} WHERE term_taxonomy_id = $tt" );
 	}
 
 	public function test_over_cap_asks_for_a_build() {
 		global $wpdb;
 		$wpdb->query( 'INSERT INTO ' . Tables::name( 'queue' ) . ' (kind, object_id, cursor_id, queued) SELECT 1, seq, 0, NOW() FROM (SELECT @r := @r + 1 AS seq FROM information_schema.columns a, information_schema.columns b, (SELECT @r := 100000) v LIMIT 20001) t' );
-		$this->assertTrue( Queue::over_cap() );
+		$this->assertTrue( Queue::over_cap(), 'The 20,001 queue rows were not created.' );
 		$this->work();
 		$this->assertSame( 'building', State::get()['index'] );
 	}
@@ -184,6 +270,14 @@ class IndexJobTest extends WP_UnitTestCase {
 		$this->set_index( 'stopped' );
 		$this->work();
 		$this->assertSame( 0, Queue::stats()['count'] );
+	}
+
+	public function test_state_turning_building_while_the_lock_is_held_ends_the_batch() {
+		Queue::add( Queue::POST, array( $this->ids[2] ) );
+		$token = (string) Lock::take( 'index' );
+		$this->set_index( 'building' );
+		$this->assertSame( 'ended', IndexJob::batch( $token, microtime( true ) + 20 ) );
+		$this->assertSame( 1, Queue::stats()['count'] );
 	}
 
 	public function test_three_failures_stop_retrying() {
@@ -201,7 +295,8 @@ class IndexJobTest extends WP_UnitTestCase {
 		$s = State::get();
 		$this->assertSame( 3, $s['failed_batches'] );
 		$this->assertSame( 'ready', $s['index'] );
-		$this->assertNotEmpty( $s['last_error']['text'] );
+		$this->assertStringContainsString( '…', $s['last_error']['text'] );
+		$this->assertStringNotContainsString( Tables::name( 'postings' ), $s['last_error']['text'] );
 		$this->assertCount( 3, Events::recent( 10, 'failure' ) );
 		$this->assertFalse( wp_next_scheduled( 'perfsearch_job_index' ) );
 	}
