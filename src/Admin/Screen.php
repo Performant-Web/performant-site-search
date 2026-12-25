@@ -7,6 +7,7 @@
 
 namespace Performant\SiteSearch\Admin;
 
+use Performant\SiteSearch\Core\Rest as CoreRest;
 use Performant\SiteSearch\Core\Admin;
 use Performant\SiteSearch\Core\Diagnostics;
 use Performant\SiteSearch\Core\Settings;
@@ -204,7 +205,7 @@ final class Screen {
 	 * @param array<string, mixed> $post The unslashed post.
 	 */
 	public static function process( array $post ): void {
-		if ( ! current_user_can( 'manage_options' ) ) {
+		if ( ! current_user_can( CoreRest::capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'performant-site-search' ), '', array( 'response' => 403 ) );
 		}
 		check_admin_referer( 'perfsearch_settings' );

@@ -293,6 +293,25 @@ class ScreenTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_the_form_honours_the_capability_filter() {
+		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
+		wp_set_current_user( $editor );
+		add_filter(
+			'perfsearch_capability',
+			static function () {
+				return 'edit_others_posts';
+			}
+		);
+		$_POST['_wpnonce']    = wp_create_nonce( 'perfsearch_settings' );
+		$_REQUEST['_wpnonce'] = $_POST['_wpnonce'];
+		try {
+			Screen::process( array( 'offer' => 'count' ) );
+		} finally {
+			remove_all_filters( 'perfsearch_capability' );
+		}
+		$this->assertNotEmpty( \Performant\SiteSearch\Core\Settings::get()['log'] );
+	}
+
 	private function log_row( string $day, string $text, int $searches, int $zero = 0 ): void {
 		global $wpdb;
 		$wpdb->insert(
