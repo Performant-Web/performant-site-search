@@ -182,6 +182,8 @@ namespace Performant\SiteSearch\Lab {
 
 namespace Performant\SiteSearch\Lab {
 
+	use Performant\SiteSearch\Tables; // A `use` holds only for its own namespace block.
+
 	if ( defined( 'WP_CLI' ) && WP_CLI ) {
 		\WP_CLI::add_command( 'perfsearch-lab', Command::class );
 	}
