@@ -29,7 +29,7 @@ class JobsTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		Jobs::unschedule_all();
-		Jobs::use_runner( null );
+		Jobs::use_runner( 'wp-cron' );
 		parent::tear_down();
 	}
 
@@ -164,6 +164,19 @@ class JobsTest extends WP_UnitTestCase {
 		$this->assertSame( 'job', Events::recent( 1, 'failure' )[0]['type'] );
 		$this->assertSame( 'boom', Jobs::status( 'x' )['last_error']['text'] );
 		$this->assertFalse( wp_next_scheduled( 'perfsearch_job_x' ) );
+	}
+
+	/**
+	 * With no runner named, the loaded one is chosen; the tear_down puts WP-Cron back.
+	 */
+	public function test_with_no_runner_named_the_loaded_one_is_chosen() {
+		if ( ! function_exists( 'as_schedule_single_action' ) || ! did_action( 'action_scheduler_init' ) ) {
+			$this->markTestSkipped( 'Action Scheduler is not loaded.' );
+		}
+		Jobs::use_runner( null );
+		Jobs::register( 'x', array( 'callback' => '__return_false' ) );
+		Jobs::start( 'x' );
+		$this->assertNotFalse( as_next_scheduled_action( 'perfsearch_job_x', array(), 'perfsearch' ) );
 	}
 
 	public function test_action_scheduler() {

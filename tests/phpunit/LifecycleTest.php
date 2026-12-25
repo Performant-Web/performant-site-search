@@ -35,7 +35,7 @@ class LifecycleTest extends WP_UnitTestCase {
 	public function tear_down() {
 		remove_all_filters( 'query' );
 		$this->wipe();
-		Jobs::use_runner( null );
+		Jobs::use_runner( 'wp-cron' );
 		parent::tear_down();
 	}
 

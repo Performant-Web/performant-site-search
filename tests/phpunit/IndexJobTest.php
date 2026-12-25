@@ -73,7 +73,7 @@ class IndexJobTest extends WP_UnitTestCase {
 	public function tear_down() {
 		global $wpdb;
 		$wpdb->query( "DELETE FROM {$wpdb->term_relationships} WHERE term_taxonomy_id = " . self::FAKE_TT );
-		Jobs::use_runner( null );
+		Jobs::use_runner( 'wp-cron' );
 		Watcher::reset();
 		remove_all_filters( 'query' );
 		Lock::clear();
