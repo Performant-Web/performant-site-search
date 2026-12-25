@@ -7,7 +7,7 @@
 | Slug | `performant-site-search` (free on WordPress.org when checked 2026-12-06; recheck before submission) |
 | Status | draft |
 | Category | search-growth |
-| Last updated | 2026-12-19 |
+| Last updated | 2026-12-25 |
 | Minimum versions | WordPress 6.8, PHP 8.0 (factory `research/PRODUCTION_PROFILE.md`) |
 | Research | factory `research/performant-site-search.md` (figures of 2026-12-06), rechecked in §4 and §16 |
 | Taste and defaults | factory [`design-guidance.md`](https://github.com/Performant-Web/factory/blob/main/design-guidance.md) |
@@ -90,6 +90,26 @@ This is a well-liked category (few low-star reviews). We do not try to match the
 | *Premium:* redirects for searches | later | §7 |
 | *Premium:* attachment content (PDF, Office), user profiles, arbitrary database columns, searching across the sites of a multisite, related posts, settings export and import | not doing | §7 |
 
+**Parity, v0.2.** Every row above marked *later* is taken up here or is left out with a reason (§7, "v0.2"). Facts about the other plugin are only those in the table above. The rows above are not changed; this table says what v0.2 does with each.
+
+| Row above | Ours in v0.2 | Where |
+| --- | --- | --- |
+| Phrases in quotes | **v0.2:** `"red fox"` finds posts that hold the words next to each other (checked by word pairs, an approximation F8 states) | F8 |
+| *Premium:* user-chosen AND or OR, `+` and `-` operators | **v0.2:** `+word` (required), `-word` (left out), uppercase `OR` (any word); the free plugin, no setting | F8 |
+| Adjust the weighting of titles, tags and comments | **v0.2:** a weight for each of title, excerpt, tags and categories, content and comments; changes apply at once, no rebuild | F9 |
+| *Premium:* weights per post type and taxonomy, extra weight for new posts | **v0.2:** per post type, and newer-first (off, mild, strong). Per taxonomy: open question 12 | F9 |
+| Search comments, tags, categories and custom fields (the comments part) | **v0.2:** approved comment text, off until the owner ticks it; never the commenter's name, email or address | F10 |
+| Index the contents of shortcodes; Gutenberg friendly (blocks produced when the page is shown) | **v0.2:** only the shortcodes and blocks the owner lists, drawn as a logged-out visitor sees them, with no HTTP request | F11 |
+| Languages written without spaces (§7) | **v0.2:** Chinese, Japanese and Thai text is split into two-character pieces | F12 |
+| Product search by SKU, attributes and variations (§7) | **v0.2**, built after open question 5 is answered; product details in suggestions stay out (live search) | F13 |
+| Synonyms (§7) | **v0.2:** groups the owner writes | F14 |
+| *Premium:* redirects for searches | **v0.2:** the owner's own list, to pages of this site only | F15 |
+| WPML and Polylang support | **v0.2:** two filters that give a post's language and a search's language; no claim for either plugin until open question 6 is answered | F16 |
+| Membership plugin support (s2member, Members, Groups and others) | **v0.2:** the owner lists custom fields that mark a post as restricted; those posts leave the index. No claim for any plugin until open question 7 is answered | F17 |
+| bbPress support | **v0.2:** topics and replies are searchable only when every parent is public; built after open question 8 is answered | F18 |
+| Custom excerpts with highlights; "Did you mean?"; a typo notice | not in v0.2: each puts our markup on the theme's page (Must never 3). Decision for Mike | §7 |
+| *Premium:* search and index taxonomy term pages | not in v0.2: the results are posts; a list of terms in the page is our markup (Must never 3). Decision for Mike | §7 |
+
 ## 5. Search keywords
 
 | Field | Value |
@@ -138,6 +158,30 @@ The plugin does the whole job of the site's search page for one site, and all of
 - **Searches in the admin, the REST API and other queries.** Later; a filter opts a query in (F3).
 - **Highlighting on the page after the click, PDF and Office file contents, user profiles, searching across the sites of a multisite, related posts, settings export and import.** Outside the job of a site's search page, or (the last) not needed for three settings.
 - **Anything that calls an outside service or uses AI.** Never (Must never 1; STANDARDS N5).
+
+**v0.2.** Written on 2026-12-25 from every line above that says *later*, as the second version; it does not wait for the first release. Nothing above is changed: v0.2 adds to it, and where a v0.2 rule replaces a v0.1 one, §8 lists the replacement.
+
+| Capability | In v0.2 | Flow |
+| --- | --- | --- |
+| Phrases in quotes, `+word`, `-word` and `OR` | yes | F8 |
+| Weights for the fields and the post types, and a newer-first boost | yes | F9 |
+| Searching approved comments | yes, off until ticked | F10 |
+| Text from shortcodes and dynamic blocks the owner lists | yes | F11 |
+| Chinese, Japanese and Thai text | yes | F12 |
+| Product SKU, attributes and variations | yes, after open question 5 | F13 |
+| Synonyms | yes | F14 |
+| Search redirects to pages of this site | yes | F15 |
+| A post's language and a search's language, by filter | yes | F16 |
+| Leaving out posts that carry a listed custom field | yes | F17 |
+| bbPress topics and replies, public only | yes, after open question 8 | F18 |
+
+**Later items left out of v0.2, with the reason.** Each is a decision for Mike (listed in the pull request); none is built until he decides.
+- **Live results while typing; product details in suggestions.** A public endpoint and a script and markup on every page with a search box. Conflicts with Must never 3.
+- **Excerpts with the words highlighted, "Did you mean?", a typo notice.** Our markup on the theme's page: Must never 3 would have to change, for owner-placed blocks.
+- **Search and index taxonomy term pages.** The page lists posts; terms would be our markup (Must never 3).
+- **Searches in the admin, the REST API and other queries by a setting.** Must never 8 allows a developer's filter only; the filter already exists (F3).
+- **Stemming.** The rules depend on the language (open question 10).
+- **Pro candidates and "not doing" rows** (file contents, user profiles, other sites of a network, related posts, settings export) stay where they are.
 
 ## 8. User flows and acceptance criteria
 
@@ -437,6 +481,146 @@ The Searches tab shows, for the last 7, 30 (default) or 90 days (today and the 6
 - [ ] Given a build running in the background, when `wp performant-search build` is run, then it exits 1 with "A build is already running".
 - [ ] Given `wp performant-search build` running, when "Cancel" is pressed on our screen, then the command stops before its next batch, exits 1 with "The build was cancelled", the lock is free, and the state is `stopped` with `stopped_by` `cancel`.
 
+### v0.2 (F8 to F18)
+
+v0.2 is done when every **v0.2** box below is ticked, and every v0.1 box above still passes with the default settings (except the ones listed as replaced). The capability, the words used and the state rules of this section's start apply unchanged.
+
+**What v0.2 replaces.** Only these v0.1 rules change; each is marked where it is replaced.
+- F3 step 3, "no word of `s` starts with a hyphen", and the v0.1 box for `?s=-bread soup`: replaced by F8. The parity text "in v0.1 the quotes are ignored" ends with F8.
+- F1's tokenizer steps 5 and 6 and its `tokenizer` version: replaced by F12 (the word list of text with no such script is the same).
+- F1's four fields become five (comments, F10); the `terms` field no longer skips `pa_` taxonomies for products (F13); the *searchable post* definition gains two conditions (F17, F18).
+- F4's weights 5, 2, 2, 1 and F4 step 3's table become settings and one more row (F9, F14); their default values are the v0.1 numbers.
+- The six tables become eight (*Schema 2*, below).
+
+**Schema 2.** `docs` gains `posted` (DATE, UTC, from `post_date_gmt`) and `lang` (VARCHAR(20), default empty); `postings` gains `tf_comments` (TINYINT UNSIGNED, default 0); two tables are added, `pairs` and `rules` (§9, v0.2). The state's `tokenizer` becomes 2. The upgrade creates the changes and asks for a build (§14); until it ends, WordPress's own search answers (F1). `Tables::missing()` checks all eight: `pairs` is an index table (a missing one stops search as in F3 step 2); `rules` is handled like `log`: search goes on, the synonyms and redirects are ignored, `rules_missing` is set in the state, the header shows its amber line, and the next visit to our screen creates the table again (the rules in it are lost) and clears it.
+
+**v0.2 build order** (after the v0.1 milestones; v0.2 issues do not wait for a release). Milestone 6: Schema 2 in `Tables`, `Weights`, `Languages`, tokenizer 2 (F12, F9, F16). Milestone 7: `QueryParser`, `Pairs` (F8). Milestone 8: `CommentText`, `Ancestors`, F10, F17, F18. Milestone 9: `Renderer`, F11, F13. Milestone 10: `Rules`, `Redirector`, `Admin\RulesTab` (F14, F15), the upgrade and multisite suites. F13, F16's plugin glue and F18 start only after open questions 5, 6 and 8.
+
+**F8 Phrases and operators (v0.2).** Code: `QueryParser` (pure), `Pairs`, and changes in `Searcher`, `Ranker`, `Indexer` and `QueryHook` (F3 step 3). Started by a handled search; nothing runs elsewhere.
+
+`QueryParser::parse( string $s )` returns the first 8 different words (F4 step 1) and, besides, `required`, `excluded`, `phrases` and `any`:
+- *A phrase* is the text between a pair of double quotes, straight or curly. An unmatched quote is ignored. A phrase of one word is that word, plain. At most 3 phrases count; the rest are plain words.
+- *`+word`* requires the word; *`-word`* leaves out posts that hold it. The sign counts only at the start of an item, directly before a letter or a digit. At most 4 words can be left out; the rest are ignored.
+- *`OR`*, in capitals and alone between two other items, makes the search *any word* (F4 step 5's second branch, with no all-words test); `OR` is not a word.
+
+Effects. A required word and every word of a phrase must match as a whole word (no partial word and no typo), and is never dropped as common (F4 step 2). A phrase also needs each pair of neighbouring words in `pairs` for the post. A word left out removes every post that holds it as a whole word; a left-out word that is not in the dictionary changes nothing. A text with no word that is not left out ("-bread" alone) is not handled: WordPress's own search answers, as in v0.1. A search with `exact` or `sentence` is not handled, as before. All of this runs inside the ranking statement, so the number of queries does not change.
+
+*Pairs.* The indexer stores, per post, the pairs of neighbouring words *inside one field* (title, excerpt, terms, content, comments), both words among the 3,000 kept ones, the first 3,000 different pairs, as `CRC32( "<word> <word>" )` (unsigned) in `pairs` (`pair`, `post_id`), in the same transaction as the postings; removing a post removes its pairs. A phrase of k words needs its k − 1 pairs. Stated approximations: a phrase of three words or more passes when its pairs all occur in the field, even apart; two different pairs may share a CRC32 value (a false match, about one in 4 billion pairs); a phrase never matches across two fields. "Test a search" says "phrases are checked by word pairs".
+
+States. Empty: a phrase that no post holds finds nothing (the theme's "nothing found" text). Error: a missing `pairs` table is a failed search (F3 failure path). Permission: none new. The search counts record the words after the tokenizer, so `"red fox"` and `red fox` are one row, and signs and quotes are never recorded (F5).
+
+"Test a search" (F6) also lists the required words, the words left out and the phrases.
+
+- [ ] **v0.2** Given the v0.2 lab (§12; V1 "Red fox", V2 "Fox red"), when `"red fox"` is searched, then V1 is listed and V2 is not; when `"fox red"` is searched, then V2 is listed and V1 is not; and curly quotes give the same lists.
+- [ ] **v0.2** Given `red fox scarf`, then V2 only (all words); given `red fox OR scarf`, then V2 then V1 (*any word*, `matched` 3 then 2).
+- [ ] **v0.2** Given `+red hound`, then V1 and V2 are listed and V3 (hound, no "red") is not; given `-scarf fox`, then V1 only; given `red -fox`, then nothing is found.
+- [ ] **v0.2** Given `-fox` alone, or `-"red fox"` (no positive word), then the search is not handled and WordPress's own search answers.
+- [ ] **v0.2** Replaces the v0.1 box for `?s=-bread soup`: given the v0.1 lab, `?s=-bread soup` is handled and lists post 6 only (post 5 holds "bread").
+- [ ] **v0.2** Given `"red"` (one word in quotes) and `red`, then the lists are equal; given counts on and `"red fox"` then `red fox`, then one row `red fox` has `searches` 2.
+- [ ] **v0.2** Given V1 is deleted permanently and the queue is worked, then it has no row in `pairs`; given a post whose content holds 3,500 different pairs, then it has exactly 3,000 rows in `pairs`.
+- [ ] **v0.2** Given a handled search with a phrase, then no more than 6 queries ran on our tables (§10) and the SQL has no `LIKE` on the posts table.
+
+**F9 Weights (v0.2).** Code: `Weights` (read, validate, the recency factor), `Admin\RankingTab`, `Ranker`. A settings screen; ranking reads the settings already loaded.
+
+The Ranking tab (Settings → Site Search → Ranking) offers: a *field weight*, a whole number from 0 to 20, for title (default 5), excerpt (2), tags and categories (2), content (1) and comments (1); a *post type weight* for each indexed type, from 0.1 to 10 in steps of 0.1 (default 1; only values other than 1 are stored); and "Newer posts first": Off (default), Mild or Strong. "Reset to defaults" restores all of it. F4 step 4's `f` becomes `w_title × tf_title + w_excerpt × tf_excerpt + w_terms × tf_terms + w_content × tf_content + w_comments × tf_comments`, and a post counts for a word only when `f` is above 0 (a field with weight 0 is not searched). A post's score is its F4 score times its type's weight times `1 + m × 2^(−age_days ÷ 365)`, with `m` 0 (Off), 0.25 (Mild) or 0.5 (Strong) and `age_days` from `docs.posted` to today (UTC). The order stays *matched*, then *whole*, then score (F4 step 5), so a weight only reorders posts that matched alike. The post's *length* in F1 does not change with the weights. Saving changes no index, starts no build, and applies from the next search.
+
+Stored in `perfsearch_settings` (keys `weights`, `type_weights`, `recency`). States. Empty: all defaults, the tab says "These are the default weights." Error: a refused value marks its field: 400 `perfsearch_bad_weight`; all five field weights at 0: "Give at least one field a weight above 0." (400 `perfsearch_no_weight`); a type that is not indexed: 400 `perfsearch_bad_type`. Permission: `manage_options`.
+
+- [ ] **v0.2** Given the default weights and V4 (the word "leeks" twice in its content) and V5 (title "Leeks"), when "leeks" is searched, then V5 is first; given the title weight 1 and the content weight 5, then V4 is first; given the title weight 0 and V5 has no other mention, then V5 is not listed.
+- [ ] **v0.2** Given V11 (a post dated 3 years ago), V12 (a post dated today) and V13 (a page dated today), all with the text "Pepper notes" and the default weights, when "pepper" is searched, then V13, V12, V11 (equal scores, the higher ID first); given a weight of 2 for posts, then V12, V11, V13; given "Newer posts first: Strong" and the default type weights, then V13, V12, V11 and V12's score in "Test a search" is higher than V11's.
+- [ ] **v0.2** Given every field weight at 0, then saving is refused with "Give at least one field a weight above 0.", the stored weights are unchanged and no build starts; given a type weight of 11, then 400 `perfsearch_bad_weight`.
+- [ ] **v0.2** Given a weight is saved, then no build starts, `docs` and `postings` are unchanged, and the next search uses it.
+- [ ] **v0.2** Given the default weights, then every v0.1 F4 box passes unchanged.
+
+**F10 Comments (v0.2).** Code: `CommentText` (the text of a post's comments), `Extractor`, `Watcher`, `Indexer`. Off by default.
+
+The Ranking tab has "Search comments" (off). Saving a change asks for a build after a confirmation that says so (F1). When on, the *comments* field of a searchable post is the text of its approved comments of type `comment` (not pingbacks, trackbacks or other types), oldest first, the first 100, with `wp_strip_all_tags`, the first 20,000 characters in all. The field holds nothing else: never a name, an email address, an address or a link of a commenter. Words go to `tf_comments` and count in the post's length one each. `Watcher` also listens to `wp_insert_comment`, `edit_comment`, `transition_comment_status` and `deleted_comment`, remembers the comment's post, and writes it to the queue at `shutdown` like any post (F2); nothing is indexed in the request. Comments of a post that is not searchable are never read.
+
+States. Empty: a post with no approved comment has an empty field. Error and permission: as F2. The Overview's counts do not change.
+
+- [ ] **v0.2** Given the setting off (the default), when V7's approved comment "Delicious with saffron" is there, then "delicious" finds nothing; given it is switched on and the build has ended, then "delicious" finds V7.
+- [ ] **v0.2** Given it is on, then a pending comment, a spam comment, a trashed comment and a pingback on V7 are not found, and the commenter's name and email address are not found.
+- [ ] **v0.2** Given a pending comment is approved and the queue has been worked, then it is found; given it is then trashed and the queue has been worked, then it is not.
+- [ ] **v0.2** Given 101 approved comments, then only the first 100 are indexed.
+- [ ] **v0.2** Given the request that saves a comment, then it ran exactly one statement on our tables (the queue insert, at shutdown) and none on the index tables.
+
+**F11 Shortcodes and dynamic blocks the owner lists (v0.2).** Code: `Renderer`, `Extractor`. The Ranking tab has "Draw these when indexing": shortcode tags and dynamic block names, one per line, at most 20. Saving a change asks for a build, after a confirmation.
+
+v0.1 removes every shortcode and indexes only stored block text (F1). From v0.2, for a *listed* shortcode tag or block name only, the `content` field holds what it draws. Rules: it runs only in the background job or the CLI, never in the request that saves a post (Must never 7); it runs with the current user set to none, so the text is what a logged-out visitor sees; every outside HTTP request made while it runs is refused (`pre_http_request` returns an error), so Must never 1 holds for third-party code too; at most 20 draws per post, each output cut to 50,000 characters, no more draws once the batch's 20 seconds are used (the post is indexed without the rest); a draw that throws an error is skipped, the post is indexed without it, and the failure is recorded with `Events::failure( 'render', … )` (the build does not fail). Unlisted shortcodes are still removed. A name that is not a registered shortcode or block is ignored. The page says: "Drawing runs other plugins' code while the index is built; list only tags you trust."
+
+States. Empty: no list, v0.1 behaviour. Error: as stated, a skipped draw. Permission: `manage_options`.
+
+- [ ] **v0.2** Given the lab shortcode `[perf_lab_note]` (draws "Saffron note") in V8 and no list, then "saffron" finds nothing; given `perf_lab_note` is listed and the build has ended, then "saffron" finds V8.
+- [ ] **v0.2** Given `[perf_lab_members]` (draws "Garnet" only for a logged-in user) listed and the build run by an administrator in the CLI, then "garnet" finds nothing.
+- [ ] **v0.2** Given `[perf_lab_http]` (makes an HTTP request) listed, when the build runs, then the outbound-request logger sees no request, and V8 is indexed.
+- [ ] **v0.2** Given `[perf_lab_boom]` (throws) listed, then V8 is indexed without it, the event log has 1 `render` failure and the build ends `ready`.
+- [ ] **v0.2** Given 25 uses of a listed shortcode in one post, then 20 are drawn; given the saving request of that post, then nothing is drawn in it.
+
+**F12 Languages written without spaces (v0.2).** Code: `Tokenizer` (version 2). v0.1's steps 1 to 4 are unchanged. Step 5 is replaced: after splitting on every run of characters that are not letters or digits, each word is split again where the script changes between *Han*, *Hiragana*, *Katakana*, *Thai* and anything else; a run of two or more characters of those four scripts becomes its overlapping pairs of characters (日本語 gives 日本, 本語); a run of one such character stays as it is. Step 6 is replaced: one-character words are dropped, except one made of those four scripts. Text in no such script gives the same words as in v0.1. Words of these scripts get no typo matching and no partial words (they are shorter than 3 characters, F4), so they match as whole words, and a query of two or more characters needs all its pairs (*all words*). The index must be rebuilt (`tokenizer` 2). Hangul is written with spaces and is not changed.
+
+States: none of its own. The readme says: Chinese, Japanese and Thai are found by pairs of characters; other methods may find more (open question 11).
+
+- [ ] **v0.2** Given `日本語のパン`, then the words are `日本`, `本語`, `の`, `パン`; given `Café-日本`, then `cafe`, `日本`; given the v0.1 tokenizer box's text, then the same six words.
+- [ ] **v0.2** Given V9 (title "日本語のパン"), when `日本語` is searched, then V9 is listed; when `パン` is searched, then V9 is listed; when `語日` is searched, then V9 is not.
+- [ ] **v0.2** Given an index built before v0.2 (`tokenizer` 1), when the plugin is updated, then a build starts and the state's `tokenizer` is 2 when it ends.
+
+**F13 Product SKU, attributes and variations (v0.2).** Code: `Extractor`, `Watcher`. Built after open question 5 (how WooCommerce exposes them). Only for WooCommerce `product` posts, and only when WooCommerce is active.
+- The product's SKU, and the SKU of each variation (the first 50), are added to the `title` field text, so a shopper who types a SKU gets the product as a title match. Variations are never results themselves (F1, §11).
+- The `terms` field no longer skips attribute taxonomies (`pa_`): their term names are added, in the same 50-term cap. Values of attributes that are not terms are added to the same field.
+- A change to a variation, or to the SKU or an attribute, queues the parent product (F2).
+- A product that is not searchable (hidden from search, F1) is left out with all of this: no SKU of it is in the index.
+
+- [ ] **v0.2** Given a product "Bread knife" with SKU `BK-100`, then `bk-100` and `BK 100` each find it, first (both are the words `bk` and `100`, matched in the title field).
+- [ ] **v0.2** Given a variable product whose variation has SKU `BK-200`, then `bk-200` finds the parent, once, and no variation is listed.
+- [ ] **v0.2** Given the product has the attribute term "Stainless" (taxonomy `pa_material`), then `stainless` finds it.
+- [ ] **v0.2** Given a product hidden from search with SKU `HID-1`, then `hid-1` finds nothing.
+- [ ] **v0.2** Given the variation's SKU is changed and the queue has been worked, then the new SKU finds the parent and the old one does not.
+
+**F14 Synonyms (v0.2).** Code: `Rules`, `Admin\RulesTab`, `Searcher`, `Dictionary`. The Rules tab has "Synonyms": one group a line, words separated by commas (`car, automobile, vehicle`), at most 100 groups of 2 to 10 words; every entry is one word (after the tokenizer); a word may be in several groups. Saving is by form post and REST (`POST /rules`). A group works both ways and does not chain: with `car, automobile` and `automobile, vehicle`, "car" finds "automobile" but not "vehicle".
+
+In F4 step 3's table there is one more kind, *synonym*: for a query word in a group, every other word of its groups that is in the dictionary with `doc_count` above 0 matches with weight 0.8, and the query word counts as matched. One statement reads the group rows (`rules`, kind 2) for the query's words, only when the setting says synonym groups exist. Counts record the typed words, never the synonyms. "Test a search" shows the kind "synonym of <word>".
+
+States. Empty: "No synonyms yet." Error: an entry of more than one word is refused with the line marked (400 `perfsearch_bad_synonym`: "A synonym is one word."); a group of fewer than 2 words, more than 10, or more than 100 groups: same code. `rules` missing: ignored (above). Permission: `manage_options`.
+
+- [ ] **v0.2** Given the group `car, automobile` and V14 (title "Automobile care"), when "car" is searched, then V14 is listed, and "Test a search" shows `automobile` matched as "synonym of car" with `doc_count`; given no group, then nothing is found.
+- [ ] **v0.2** Given `car, automobile` and `automobile, vehicle`, then "car" does not find a post that has only "vehicle".
+- [ ] **v0.2** Given the line `motor car, automobile`, then saving is refused with "A synonym is one word." and the stored groups are unchanged.
+- [ ] **v0.2** Given counts on, when "car" is searched, then the recorded text is `car`.
+- [ ] **v0.2** Given no group exists, then a handled search runs no statement on `rules`.
+
+**F15 Search redirects (v0.2).** Code: `Rules`, `Redirector`, `Admin\RulesTab`. The Rules tab has "Redirects": a line is `search words → address`, at most 50. The key is the words after the tokenizer joined by single spaces (at most 100 characters, at least one word); the address is a path or an address on this site (the host of `home_url()`), and not a search address (no `s` in its query). Applies at `template_redirect` (priority 1) to the site's own search page only (F3 step 1's test: the main query of a front-end request, `is_search()`), on the first page, not a feed; the typed words after the tokenizer equal a key, and then the visitor gets a 302 to the address (`wp_safe_redirect`). Nothing is drawn. It needs no index: redirects work while the index state is not `ready`. A redirected search is not counted (F5). One read of `rules` (kind 1) happens only when the setting says redirects exist.
+
+States. Empty: "No redirects yet." Error: an address on another host: 400 `perfsearch_bad_redirect` ("Use a page on this site."); a key twice, or an address with `s=`: same code. `rules` missing: ignored. Permission: `manage_options`; the redirect itself applies to everyone, an administrator included (the tab says "Use Test a search to see the results of a word that has a redirect.").
+
+- [ ] **v0.2** Given the rule `opening hours → /contact/`, when a logged-out visitor searches "Opening  HOURS", then the answer is a 302 to `home_url( '/contact/' )`, and a search for "opening" is not redirected.
+- [ ] **v0.2** Given that rule, then page 2 of that search, an admin list search, a REST search and a secondary query are not redirected.
+- [ ] **v0.2** Given the rule `x → https://example.org/`, then saving is refused with "Use a page on this site." and no rule is stored; given `x → /?s=y`, then the same.
+- [ ] **v0.2** Given counts on and a redirected search, then no count row is added.
+- [ ] **v0.2** Given the state `building` and that rule, then the redirect happens; given no rule, then a search page runs no statement on `rules`.
+
+**F16 A post's language and a search's language (v0.2).** Code: `Languages`, `Indexer`, `Ranker`. Two filters, both returning a short code (lower case, letters, digits, `-` and `_`, up to 20 characters, anything else becomes empty): `perfsearch_post_language( string $language, WP_Post $post )`, read when a post is indexed and stored in `docs.lang`; and `perfsearch_query_language( string $language, WP_Query $query )`, read for a handled search. With no code for the query (the default), every post is eligible, as in v0.1. With a code, only posts whose `docs.lang` equals it or is empty are eligible; the ranking statement does this. The action `perfsearch_queue_post( int $post_id )` asks for a post to be re-indexed, for a plugin that changes a post's language without saving the post. No setting and no screen. Glue for WPML or Polylang is written only after open question 6.
+
+States: no code, nothing changes. Error: as F3. Permission: none.
+
+- [ ] **v0.2** Given no callback on either filter, then every v0.1 box passes.
+- [ ] **v0.2** Given `perfsearch_post_language` returns `fr` for V6 and `en` for V3, and the query's language is `fr`, then "hours" lists V6 and "hound" lists nothing, while V4 (no code) is listed for "leeks".
+- [ ] **v0.2** Given V6's code changes to `en` and `do_action( 'perfsearch_queue_post', V6 )` runs and the queue has been worked, then a `fr` search for "hours" finds nothing.
+- [ ] **v0.2** Given a code of 25 characters, then the stored `lang` is empty.
+
+**F17 Leaving out posts with a listed custom field (v0.2).** Code: `Extractor`. The Ranking tab has "Leave out posts that have these custom fields": field names, one per line, at most 20, each of letters, digits, `_` and `-`, up to 60 characters (400 `perfsearch_bad_meta_key` otherwise). A *searchable post* (§8) from v0.2 also has, for none of the listed names, a stored value other than an empty string. Saving a change asks for a build after a confirmation (F1). The page and its url stay as they are; only search leaves it out. The readme says plugins that restrict content keep their rules in different places; the list is how the owner says which (open question 7).
+
+- [ ] **v0.2** Given V10 with the custom field `lab_members_only` set to `1` and no list, then "quince" finds V10; given the name is listed and the build has ended, then "quince" finds nothing and V10 has no row in `docs`.
+- [ ] **v0.2** Given the field holds an empty string, then V10 is indexed.
+- [ ] **v0.2** Given the name `bad name!`, then saving is refused with the field marked.
+- [ ] **v0.2** Given a post gets the field after the build and the queue has been worked, then it is removed from the index.
+
+**F18 bbPress topics and replies (v0.2).** Code: `Ancestors`, `Watcher`, `Queue` (kind 3), `IndexJob`. Built after open question 8 (the type names, and how a private or hidden forum is stored). The filter `perfsearch_ancestor_types( string[] $types )` lists the *checked types*, whose default is answered by that question; a second filter, `perfsearch_parent_types`, lists the types whose status can hide others (a forum, a topic). A post of a checked type is a *searchable post* only if it is, and each parent up its `post_parent` chain (at most 5 levels) is, published with no password. When a post of a parent type changes status, the Watcher queues a kind 3 row (a post whose descendants must be checked); `IndexJob` adds the next 500 children (by ID above the row's `cursor_id`) as kind 1 rows, and kind 3 rows for the children of a parent type, then deletes the row when fewer than 500 come back. The same one statement at `shutdown` carries it, so a save still costs 1 statement. Replies are shown by the theme as it draws any post; we change nothing on the page.
+
+- [ ] **v0.2** Given the lab types `lab_forum`, `lab_topic` and `lab_reply` set through the two filters, a private forum holding a published topic and a published reply, then neither has a row in `docs`; when the forum is published and the queue has been worked, then both do; when it is made private again and the queue has been worked, then neither does.
+- [ ] **v0.2** Given a published forum and topic, when the topic gets a password, then its reply is removed from the index.
+- [ ] **v0.2** Given a forum with 600 topics made private, then the queue works it in passes of 500 and 100 and then the kind 3 row is gone.
+- [ ] **v0.2** Given no filter changes the lists, then posts of other types are checked as in v0.1.
+
 ## 9. Design
 
 - **Components** (19, one job each; CORE excluded): `Tokenizer` (text to words), `Extractor` (a post to its four field texts; the searchable-post rule), `Indexer` (index or remove one post), `Tables` (table names, creation, emptying, sizes, the missing-table check), `State` (read and write `perfsearch_state`), `Watcher` (the hooks that note changed posts and terms, and the shutdown write), `Queue` (the queue table), `Jobs` (the job definitions on CORE C5: `BuildJob`, `IndexJob`, `CleanupJob`; and our job lock, `Jobs\Lock`), `Dictionary` (look-ups in `terms` and `trigrams`), `Typos` (distance, swaps and trigrams, as pure functions), `Ranker` (the ranking statement and the order), `Searcher` (steps 1 to 5 of F4; one result object, or a failure, for the hook, the test and the CLI), `QueryHook` (the handled-search rule, the query changes and the failure path), `SearchLog` (record, read, clear), `Admin\Screen` (the three tabs, the form post, and `assets/admin.js`; the Overview's drawing is in `Admin\Screen` too, the Settings tab's in `Admin\SettingsTab` and the Searches tab's in `Admin\SearchesTab`), `Rest` (the routes), `Status` (header, Site Health, diagnostics content), `Cli`, `Lifecycle` (activation, migrations, uninstall, privacy text).
@@ -500,6 +684,27 @@ The queries a handled search runs on our tables, in order, at most one of each: 
 | `src/Cli.php` | F7 | shell user |
 | `src/Lifecycle.php` | §14 | administrator, network administrator |
 
+**v0.2 design.** Nothing above is changed; this adds to it.
+- **Components, 11 more (30 in all; CORE excluded):** `QueryParser` (typed text to words, required, excluded, phrases and OR; pure), `Pairs` (the pair hashes of a post's words, writing and removing `pairs` rows, checking a phrase), `Weights` (read and validate the weights, the recency factor), `CommentText` (the text of a post's approved comments), `Renderer` (draws the listed shortcodes and blocks safely), `Rules` (the `rules` table: synonym groups and redirects, validation), `Redirector` (the `template_redirect` hook), `Languages` (the two language filters and the stored code), `Ancestors` (the parent-chain rule, F18), `Admin\RankingTab` (F9, F10, F11, F17) and `Admin\RulesTab` (F14, F15). The tabs are drawn by the server and saved by ordinary form posts; `assets/admin.js` does not change and no new script is added.
+- **CORE:** the same list as v0.1. No library, no HTTP.
+- **Settings added to `perfsearch_settings`:** `weights` (five numbers), `type_weights` (only values other than 1), `recency` (`off`, `mild`, `strong`), `comments` (bool), `render` (up to 20 names), `skip_meta` (up to 20 names), `synonyms` and `redirects` (bool flags, true when a rule of that kind exists). The state gains `rules_missing`. Uninstall: `perfsearch_settings` and the state are removed as before; the two new tables are removed always.
+- **Tables added** (InnoDB, `utf8mb4`): `pairs`: `pair` INT UNSIGNED (the CRC32), `post_id` BIGINT UNSIGNED; primary key (`pair`, `post_id`); index (`post_id`) for removal; at most 3,000 rows a post; removed on uninstall always. `rules`: `kind` TINYINT UNSIGNED (1 a redirect, 2 a synonym); `rule_key` VARCHAR(100) `utf8mb4_bin` (the typed words of a redirect, or the word of a synonym); `rule_value` VARCHAR(2048) (the address, or the other words of the groups separated by spaces); primary key (`kind`, `rule_key`); at most 50 redirects and 1,000 synonym rows; removed on uninstall unless "Keep" (it is the owner's own writing, like the settings). Columns added: `docs.posted`, `docs.lang`, `postings.tf_comments`; queue `kind` 3 (a post whose descendants are to be checked).
+- **REST, added.** `POST /ranking` (admin): F9, F10, F11 and F17's settings; refuses with 400 `perfsearch_bad_weight`, `perfsearch_no_weight`, `perfsearch_bad_type`, `perfsearch_bad_meta_key`, `perfsearch_too_many_names` (more than 20 names); a change to `comments`, `render` or `skip_meta` starts (or restarts) a build. `POST /rules` (admin): F14 and F15; refuses with 400 `perfsearch_bad_synonym`, `perfsearch_bad_redirect`. `GET /test` also returns the required and left-out words, the phrases and the kind "synonym". No public route.
+- **Hooks added.** Filters: `perfsearch_post_language`, `perfsearch_query_language` (F16), `perfsearch_ancestor_types`, `perfsearch_parent_types` (F18). Action: `perfsearch_queue_post( int $post_id )` (F16).
+- **Status header, added** (amber, above the green line): `rules_missing` is set: "The synonyms and redirects table was missing, so they paused. It has been created again; the earlier ones are lost. Search was not affected." (shown once, as the counts line is).
+- **Admin UI.** Still one submenu; two tabs added, Ranking and Rules.
+
+| Component (path) | Flows (§8) | Roles |
+| --- | --- | --- |
+| `src/QueryParser.php`, `src/Pairs.php` | F8 | logged-out visitor, administrator |
+| `src/Weights.php`, `src/Admin/RankingTab.php` | F9, F10, F11, F17 | administrator |
+| `src/CommentText.php` | F10 | editor, commenter (saving a comment), administrator |
+| `src/Renderer.php` | F11 | administrator |
+| `src/Rules.php`, `src/Admin/RulesTab.php` | F14, F15 | administrator |
+| `src/Redirector.php` | F15 | logged-out visitor |
+| `src/Languages.php` | F16 | logged-out visitor, administrator |
+| `src/Ancestors.php` | F18 | editor, administrator |
+
 ## 10. Performance budget
 
 | Context | Budget | How measured |
@@ -514,6 +719,20 @@ The queries a handled search runs on our tables, in order, at most one of each: 
 | The index's size | rows and megabytes of each table on the large fixture, recorded nightly and before a release; the caps of §9 hold | the nightly run reads the table statistics |
 | Our screen | 12 queries of ours or fewer on any tab; `assets/admin.js` at most 5 KB gzipped; under 300 ms (nightly) | large fixture; the build's asset-size check |
 | Autoloaded options | the two autoloaded values together under 1,500 bytes with 30 post types listed | autoload test (STANDARDS §4.3) |
+
+**v0.2 budget** (adds to the table above; where it differs for the cases named, it replaces that line for them).
+
+| Context | Budget | How measured |
+| --- | --- | --- |
+| A handled search | the same 6 queries on our tables (5 with counts off) with phrases, `+`, `-`, `OR`, weights and languages (all inside the ranking statement); 7 (6) when synonym groups exist (one read of `rules`); no script, style or markup of ours | the v0.1 test on that request |
+| A search page where redirects exist | 1 query of ours (the `rules` read), then the redirect; with no redirect rule, 0 | `RedirectorTest` |
+| Any other front-end page | +0 queries and no markup, as v0.1 (the `Redirector` hook returns at once when the page is not a search) | the front-end check |
+| Saving a post or a comment | 1 statement of ours at shutdown, as v0.1 (a status change of a post of a parent type adds a kind 3 row to that same statement) | a test on the save request |
+| Indexing one post (300 different words, none new) | at most 14 statements of ours (v0.1's 12 and the delete and the insert of `pairs`) | `IndexerTest` |
+| Drawing listed shortcodes and blocks | background only; at most 20 draws and 50,000 characters each a post; none once the batch's 20 seconds are used | `RendererTest` |
+| The index's size | `pairs` adds at most 3,000 rows a post; its rows and megabytes, and the whole index's, are measured on the §10 corpus in milestone 7 (open question 9) | the nightly run |
+| Autoloaded options | the two autoloaded values together under 2,000 bytes with 30 post types listed and 30 type weights (replaces the 1,500 of v0.1 for the v0.2 settings) | autoload test |
+| Our screen | 12 queries of ours or fewer on any of the five tabs; `assets/admin.js` unchanged | as v0.1 |
 
 **Measured index size (2026-12-24, WordPress 7.2, MariaDB 10.11.20).** Not the factory's large fixture, which is not in this repository or the factory checkout: 10,002 published posts (10,000 generated, plus the two default posts) with 200 words of synthetic body text each, drawn from an 8,000-word vocabulary with a Zipf-like skew (seeded, so repeatable). No products: WooCommerce is not installed on the dev stack. `wp performant-search build` finished in 49 seconds (the event log's build entry) and `status` reported `state` `ready`, `posts` 10002, `words` 18057, `queue` 0, `size_mb` 188.31. Rows are exact counts; megabytes are the database's table statistics (bytes ÷ 1,048,576):
 
@@ -537,6 +756,8 @@ The caps of §9 hold: 50,000 posts (10,002 indexed), 500,000 words (18,057), 3,0
 - Multisite: supported, each site with its own tables, settings and index. A new site gets its tables and a build on `wp_initialize_site`, and loses them on `wp_uninitialize_site`. For a site that existed before network activation, `Lifecycle` creates the tables and starts the build the first time our screen is opened or a WP-CLI command of ours runs there; until then `perfsearch_db_version` is not set there, so `Watcher`, `QueryHook` and the jobs do nothing on that site (F2) and WordPress's own search answers.
 - Multilingual plugins, membership plugins and bbPress: not tested in v0.1 (§4). Text in languages written without spaces is found poorly (§7).
 - Editors: nothing in the block or classic editor. No block, shortcode or widget in v0.1; WordPress's own Search block and search form are used as they are.
+
+**v0.2.** WooCommerce: SKU, attributes and variations are read as F13 says, after open question 5; products hidden from search stay out. bbPress, WPML, Polylang and membership plugins: v0.2 ships the mechanisms (F16, F17, F18) and tests them with the lab's own types and fields; the readme names a plugin as supported only after the open question for it (6, 7, 8) is answered and a test with that plugin passes. Multisite: the two new tables and the new columns are made per site like the others (§14).
 
 ## 12. Tests that prove it
 
@@ -585,6 +806,43 @@ The caps of §9 hold: 50,000 posts (10,002 indexed), 500,000 words (18,057), 3,0
 
 Edge cases to test, each with its expected result: a search of one character ("a": not handled); a search of only punctuation (not handled); a word of 60 characters (cut to 40 in the index and in the query, so it still matches); a query word with a digit and a typo ("iphone15x": no typo matching, whole and partial words only); a post with an empty title and empty content (indexed with length 0 and no postings, never a result); two posts with identical text (both listed, the higher ID first); a post saved twice in one request (one queue row); a term with 1,200 posts renamed (three passes of 500, 500 and 200 posts, then the term row is gone); a search while `IndexJob` is running (answered from the index as it is); the build cancelled and started again (starts from empty, ends `ready`); a site with 0 searchable posts (state `ready`, every search finds nothing); Cyrillic text ("Привет мир" gives the words `привет`, `мир`, and "привт" finds the post by one typo); a `post__in` set by another plugin (only IDs in both lists are returned).
 
+**v0.2 tests.** *The v0.2 lab* adds to the mu-plugin: the shortcodes `perf_lab_note` (draws "Saffron note"), `perf_lab_members` (draws "Garnet" only for a logged-in user), `perf_lab_http` (makes an HTTP request) and `perf_lab_boom` (throws); the post types `lab_forum` (hierarchical), `lab_topic` and `lab_reply`; and a way to date a post. Its fixture, `tests/fixtures/search-v2`, is loaded on its own on a freshly emptied site, never together with the fixture above, so the v0.1 counts hold. Posts are numbered V1 and up; each has only the default category.
+
+| # | Type | Title | Content (before the closing sentence "More on the blog.") | Other |
+| --- | --- | --- | --- | --- |
+| V1 | post | Red fox | A red fox crossed the road. | |
+| V2 | post | Fox red | A fox with a red scarf. | |
+| V3 | post | Hound | The old hound sleeps by the fire. | |
+| V4 | post | Garden notes | Plant leeks in spring. Leeks like rich soil. | |
+| V5 | post | Leeks | A short note. | |
+| V6 | page | Opening hours | We open at nine. | |
+| V7 | post | Quail eggs | Boil for four minutes. | approved comment "Delicious with saffron" by "Zed" (zed@example.com); a pending, a spam and a trashed comment; a pingback |
+| V8 | post | Shortcode post | `[perf_lab_note] [perf_lab_members]x[/perf_lab_members] [perf_lab_http] [perf_lab_boom]` | |
+| V9 | post | 日本語のパン | 毎朝パンを焼きます。 | |
+| V10 | post | Pantry | Quince jam. | custom field `lab_members_only` = `1` |
+| V11 | post | Pepper notes | Pepper, salt and oil. | dated 3 years before the run |
+| V12 | post | Pepper notes | Pepper, salt and oil. | dated today |
+| V13 | page | Pepper notes | Pepper, salt and oil. | dated today |
+| V14 | post | Automobile care | Wash the automobile. | |
+
+(The F10 and F11 boxes use V7 and V8 on runs that switch the setting on; F9 uses V11 to V13; F14 uses V14.)
+
+| Flow | Test (type, file) | Passes when |
+| --- | --- | --- |
+| F8 | PHPUnit `QueryParserTest`, `PairsTest`, `SearcherTest`, `QueryHookTest`; Playwright `operators.spec` | every F8 box; the parser on fixed inputs, including unmatched quotes, curly quotes, `+` and `-` inside a word, `OR` in lower case (a word) |
+| F9 | PHPUnit `WeightsTest`, `RankerTest`; Playwright `ranking-settings.spec` | every F9 box; the recency factor on fixed ages; refused values |
+| F10 | PHPUnit `CommentTextTest`, `WatcherTest`, `IndexerTest` | every F10 box; no author name or email in `postings` or `terms` |
+| F11 | PHPUnit `RendererTest`; the org suite's `no-outbound.spec` | every F11 box; no outbound request during a render |
+| F12 | PHPUnit `TokenizerTest`, `SearcherTest` | every F12 box; the v0.1 tokenizer box unchanged |
+| F13 | Playwright `woocommerce.spec` (the WooCommerce site) | every F13 box |
+| F14, F15 | PHPUnit `RulesTest`, `RedirectorTest`, `SearcherTest`; Playwright `rules.spec` | every F14 and F15 box; refused rules; the redirect is a 302 for the site's own search page only |
+| F16, F17, F18 | PHPUnit `LanguagesTest`, `ExtractorTest`, `AncestorsTest`, `IndexJobTest` | every box of the three |
+| Schema 2 | upgrade suite (CORE C12); multisite suite | a database made by the v0.1 build is upgraded, the build runs, and every v0.1 box passes; the new tables are made and dropped per site; a dropped `pairs` stops search and a dropped `rules` only pauses its rules |
+| §10 v0.2 | the front-end check; `IndexerTest`; the nightly run | the v0.2 budget rows |
+| Must never 4 and 8, v0.2 | PHPUnit `ExtractorTest`, `QueryHookTest`; Playwright `visibility.spec` | comments that are not approved, listed custom fields, private forums and drawn text for a logged-in user are never in the index or results; a redirect never applies to an admin, REST or secondary search |
+
+Edge cases to test, v0.2: a phrase with a word that is not in the dictionary (nothing found); a phrase of 10 words (the first 8 words are used); a quote inside a word (`don"t`: ignored); `OR` as the first item (a word, not the operator); a post with a comment and no other text (indexed through the comments field only when the setting is on); a redirect rule whose key is a common word; a synonym group with a word that is not in the dictionary (ignored); a post with a language code and a search with none (eligible); a forum whose status changes twice before the queue is worked (one kind 3 row).
+
 ## 13. Privacy, security and outside connections
 
 - **Outside connections: none.** The plugin makes no HTTP request, loads nothing from another host in any browser, and has no setting that could change that. The readme's "External services" section says "None". Nothing is ever sent to us. No account, no card, no email address asked for.
@@ -594,6 +852,8 @@ Edge cases to test, each with its expected result: a search of one character ("a
 - **Content that other plugins hide.** A post that is published and has no password is indexed, even if a membership plugin restricts who may open it. Its title can then appear in results, as it can with WordPress's own search. The readme says so, and the filter `perfsearch_index_post` leaves such posts out.
 - **Security beyond STANDARDS §3:** there is no public route and no front-end input of ours; the typed search text reaches our SQL only as tokenized words through `$wpdb->prepare()`. The typed text is cut to its first 8 words of at most 40 characters before any look-up, so a long or hostile query costs no more than a normal one. "Test a search" and the CLI escape every title they print.
 
+**v0.2.** Still no outside connection and no new personal data. Comment text is public text the site already shows; the commenter's name, email address and address are never read (F10). Pair hashes and `lang` are derived from published text. Redirect and synonym rules are the owner's own writing and hold no visitor data; a redirect goes only to this site (F15). Third-party code that draws a listed shortcode runs with no user and with every HTTP request refused (F11), so Must never 1 holds for it too. The privacy-policy text of C13 does not change. Security beyond v0.1: every new setting is saved only by `manage_options` with the REST nonce, escaped on output; redirect addresses go through `wp_safe_redirect`; the typed text is still cut to 8 words before any look-up, and the new operators add at most 4 left-out words and 3 phrases.
+
 ## 14. Install, upgrade, deactivate, uninstall
 
 - **Activate:** creates and verifies the six tables, sets `perfsearch_db_version`, and asks for a build (F1), whose first batch empties the four index tables and the queue (after a deactivation they may be out of date). Makes no request and shows no notice. If a table cannot be created the state is `stopped` with `stopped_by` `table_missing`, and the header's first red line says why.
@@ -602,12 +862,25 @@ Edge cases to test, each with its expected result: a search of one character ("a
 - **Uninstall:** drops the six tables and deletes every option and scheduled job. With "Keep settings and search counts" ticked, the settings option, the counts table and the event log stay; the index is always removed, because it is rebuilt from the posts on the next activation.
 - **Multisite:** as §11; uninstall walks the sites 100 at a time.
 
+**v0.2.** *Upgrade (Schema 2):* migration 2 (CORE C12, idempotent) adds the three columns and the two tables, sets `tokenizer` to 2 and asks for a build (F1); until it ends WordPress's own search answers. *Activate:* creates eight tables. *Deactivate:* as v0.1. *Uninstall:* drops the eight tables (`rules` stays with "Keep", as `log`) and deletes the new settings with the others; `uninstall.php` gets the two names. *Multisite:* the migration and the new tables run per site, as in §11.
+
 ## 15. Open questions
 
 1. **The index's real size. Answered.** Rows and megabytes of each table are recorded in §10 (2026-12-24, on a synthetic 10,000-post corpus of 200-word posts; the factory's large fixture was not available to the developer). The caps of §9 hold on that corpus; the release gate's large-fixture run is still the figure of record.
 2. **WooCommerce's stored value for "hidden from search". Answered.** In WooCommerce 11.4.1 (the latest stable tag, read on GitHub on 2026-12-24; the dev stack could not install WooCommerce, so the dev stack's copy was not read), `WC_Product_Data_Store_CPT::update_visibility()` (`plugins/woocommerce/includes/data-stores/class-wc-product-data-store-cpt.php`, called from `create()` and `update()`) writes the terms: catalog visibility "Hidden" stores the `product_visibility` terms `exclude-from-search` and `exclude-from-catalog`, "Shop only" (`catalog`) stores `exclude-from-search`, and "Search results only" stores `exclude-from-catalog`. The §8 rule stands; WooCommerce's source, not the third-party page of §16, is the authority.
 3. **WooCommerce's `orderby` on a product search. Answered.** In `WC_Query` (`includes/class-wc-query.php`) `pre_get_posts()` is hooked on `pre_get_posts` at the default priority 10, so it runs before our 100. For a search (`?s=…&post_type=product`) it only adds a `NOT IN` `tax_query` on the `exclude-from-search` term and leaves `orderby` alone, and `product_query()` (which calls `get_catalog_ordering_args()`) runs for the shop page, product archives and taxonomies, where a search with no `orderby` gets `relevance` (`has_positive_search_terms()`), which §8 F3 already turns into `post__in`. A shopper's choice such as `price` is kept: WooCommerce orders by it in `posts_clauses`. The priority of 100 and the F3 rule stand. (Read on WooCommerce's trunk, 2026-12-20; the dev image's copy could not be installed in that session.)
 4. **The default block theme used in tests. Answered.** Twenty Twenty-Five (`twentytwentyfive`, version 1.6), the newest default block theme in the dev image's "most-common" WordPress, read with `wp theme list` on WordPress 7.2 (2026-12-20). §11 names it.
+
+**For v0.2** (open until answered; each is answered before the flow it names is built):
+
+5. **How WooCommerce exposes a product's SKU, its variations' SKUs and its attributes (taxonomy and custom).** Read from WooCommerce's source, as questions 2 and 3 were. Blocks F13.
+6. **How WPML and Polylang store a post's language and give the current language, and which hooks fire when a post's language changes.** Blocks the plugin glue of F16; the filters ship without it.
+7. **What s2member, Members and Groups store on a restricted post** (a custom field, a term, a status). Decides what the readme can say beside F17.
+8. **bbPress: the post type names, how a private or hidden forum is stored, whether topics and replies inherit it, and whether they are left out of search by `exclude_from_search`.** Blocks F18's default lists.
+9. **The size of `pairs`, and the build time, on the §10 corpus** (10,002 posts of 200 words), measured in milestone 7. If `pairs` is more than 60% of the size of `postings`, ask Mike whether phrases should be an option.
+10. **Stemming: which languages, and by what method** (rules written by us for each language, since no library may be added). Not in v0.2 until answered.
+11. **Do the PCRE script names `Han`, `Hiragana`, `Katakana` and `Thai` work in every PHP version of the matrix, and do character pairs find well in real Chinese, Japanese and Thai text?** Check with samples from a speaker of each language. Korean (written with spaces) is not covered.
+12. **Weights per taxonomy.** v0.2 has one weight for all tags and categories. Whether a weight for each taxonomy is worth a screen of its own.
 
 ## 16. Sources
 
