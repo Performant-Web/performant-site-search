@@ -100,6 +100,22 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Posts waiting', $html );
 	}
 
+	/**
+	 * A site that is set up is not set up again by a screen visit: no new build request, no queue row.
+	 * (A single site without the option is set up on a visit; that is intended, SPEC §11.)
+	 */
+	public function test_a_set_up_site_is_not_set_up_again_on_a_visit() {
+		$state = State::get();
+		$docs  = $GLOBALS['wpdb']->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'queue' ) );
+		$this->visit();
+		$this->visit();
+		$after = State::get();
+		$this->assertSame( $state['index'], $after['index'] );
+		$this->assertSame( $state['build_id'], $after['build_id'] );
+		$this->assertSame( $docs, $GLOBALS['wpdb']->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'queue' ) ) );
+		$this->assertFalse( wp_next_scheduled( 'perfsearch_job_build' ) );
+	}
+
 	public function test_cancel_only_while_building() {
 		$this->assertStringNotContainsString( 'data-perfsearch-action="cancel"', $this->visit() );
 		$this->set_state(
