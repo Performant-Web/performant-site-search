@@ -24,6 +24,25 @@ function installedPlugins(): string[] {
 	return testsCli( 'wp plugin list --field=name' ).split( '\n' ).map( ( name ) => name.trim() ).filter( Boolean );
 }
 
+// SPEC F7: build exits 1 when a build is already running (activation and the fixture's saves can start one).
+// Then wait for the running one to finish; if the index never becomes ready, fail with the build's stderr.
+function buildIndex(): void {
+	try {
+		testsCli( 'wp performant-search build' );
+		return;
+	} catch ( error ) {
+		const deadline = Date.now() + 120_000;
+		while ( Date.now() < deadline ) {
+			const status = JSON.parse( testsCli( 'wp performant-search status --format=json' ) ) as { state?: string };
+			if ( status.state === 'ready' ) {
+				return;
+			}
+			testsCli( 'sleep 5' );
+		}
+		throw new Error( `The index never became ready after a failed build: ${ String( error ) }` );
+	}
+}
+
 async function resultTitles( page: Page, term: string ): Promise< string[] > {
 	await page.goto( `/?s=${ encodeURIComponent( term ) }` );
 	return page.locator( 'main .wp-block-post-title, main .entry-title' ).allTextContents();
@@ -70,7 +89,7 @@ test.describe( 'Conflict set beside our search (SPEC §11)', () => {
 		}
 		searchFixture();
 		testsCli( 'wp option update perfsearch_db_version 1' );
-		testsCli( 'wp performant-search build' );
+		buildIndex();
 		clearDebugLog();
 		logBefore = readDebugLog();
 	} );
@@ -95,7 +114,7 @@ test.describe( 'Conflict set beside our search (SPEC §11)', () => {
 		test.skip( missing.length > 0, `Could not install or activate: ${ missing.join( ', ' ) }.` );
 
 		// A logged-out visitor: a fresh context carries no admin cookies.
-		const visitorContext = await browser.newContext( { baseURL: baseURL ?? undefined, storageState: undefined } );
+		const visitorContext = await browser.newContext( { baseURL: baseURL ?? undefined, storageState: { cookies: [], origins: [] } } );
 		const visitor = await visitorContext.newPage();
 		expect( await resultTitles( visitor, 'sourdough' ) ).toEqual( [ 'Sourdough bread for beginners', 'About the bakery' ] );
 		// A typo only matches through our index; WordPress's own LIKE finds nothing.

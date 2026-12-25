@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 const PLUGIN_PATH = 'plugins/performant-site-search/';
 
 export function testsCli( script: string ): string {
-	const options = { encoding: 'utf8', stdio: [ 'ignore', 'pipe', 'ignore' ] } as const;
+	const options = { encoding: 'utf8', stdio: [ 'ignore', 'pipe', 'pipe' ] } as const;
 	const root = process.env.PERFSEARCH_WP_ROOT;
 	if ( root ) {
 		return execFileSync( 'sh', [ '-c', script ], { ...options, cwd: root } );
