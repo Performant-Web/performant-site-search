@@ -52,6 +52,10 @@ test.describe( 'Settings → Site Search: accessibility', () => {
 	test.beforeAll( () => {
 		searchFixture();
 		testsCli( 'wp option update perfsearch_db_version 1' );
+		// This spec runs first on a fresh site, where activation has already asked for a build that nothing has run:
+		// the Build index button would get "A build is already running." Start from a site with no state, as the
+		// Overview and Settings specs do.
+		testsCli( 'wp option delete perfsearch_state' );
 	} );
 
 	for ( const tab of TABS ) {
