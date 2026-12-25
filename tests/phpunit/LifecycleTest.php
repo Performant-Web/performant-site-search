@@ -26,6 +26,9 @@ use WP_UnitTestCase;
  */
 class LifecycleTest extends WP_UnitTestCase {
 
+	/** Matches SQL that names one of our tables, with or without the blog prefix. */
+	private const OUR_TABLE_SQL = '/perfsearch_(terms|trigrams|postings|docs|queue|log)\b/';
+
 	public function set_up() {
 		parent::set_up();
 		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
@@ -219,10 +222,10 @@ class LifecycleTest extends WP_UnitTestCase {
 		wp_delete_site( $site );
 		$this->assertSame( $main_docs, $GLOBALS['wpdb']->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) ) );
 		$prefix = $GLOBALS['wpdb']->get_blog_prefix( $site );
-		// The options table goes with the site on a real deletion; if it is still there, none of ours is in it.
-		if ( $GLOBALS['wpdb']->get_var( $GLOBALS['wpdb']->prepare( 'SHOW TABLES LIKE %s', $options_table ) ) ) {
-			$this->assertSame( array(), $GLOBALS['wpdb']->get_col( "SELECT option_name FROM {$options_table} WHERE option_name LIKE 'perfsearch\\_%'" ) );
-		}
+		$this->assertNull(
+			$GLOBALS['wpdb']->get_var( $GLOBALS['wpdb']->prepare( 'SHOW TABLES LIKE %s', $options_table ) ),
+			"the deleted site's options table is gone"
+		);
 		foreach ( Tables::ALL as $short ) {
 			$this->assertNull( $GLOBALS['wpdb']->get_var( $GLOBALS['wpdb']->prepare( 'SHOW TABLES LIKE %s', $prefix . 'perfsearch_' . $short ) ) );
 		}
@@ -248,40 +251,47 @@ class LifecycleTest extends WP_UnitTestCase {
 		wp_cache_flush();
 		$this->assertFalse( get_option( 'perfsearch_db_version', false ) );
 
+		// The spy must be able to see our tables, or the check below proves nothing.
+		$this->assertSame( 1, preg_match( self::OUR_TABLE_SQL, 'SELECT * FROM ' . Tables::name( 'docs' ) ), 'The spy pattern matches our docs table on this site.' );
+
 		// Before set-up: a post save and a search touch none of our tables, and nothing is asked for.
 		$seen = array();
 		$spy  = static function ( $sql ) use ( &$seen ) {
-			if ( preg_match( '/perfsearch_(terms|trigrams|postings|docs|queue|log)\b/', $sql ) ) {
+			if ( preg_match( self::OUR_TABLE_SQL, $sql ) ) {
 				$seen[] = $sql;
 			}
 			return $sql;
 		};
 		add_filter( 'query', $spy );
-		Watcher::reset();
-		self::factory()->post->create( array( 'post_title' => 'Older site post' ) );
-		Watcher::flush();
-		add_filter( 'perfsearch_handle_query', '__return_true' );
-		$query = new WP_Query( array( 's' => 'older', 'fields' => 'ids' ) );
-		QueryHook::handle( $query );
-		remove_filter( 'perfsearch_handle_query', '__return_true' );
-		remove_filter( 'query', $spy );
-		$this->assertSame( array(), $seen );
-		$this->assertEmpty( $query->get( 'post__in' ) );
-		$this->assertCount( count( Tables::ALL ), Tables::missing() );
-		$this->assertCount( 0, $this->pending( 'perfsearch_job_build' ) );
+		try {
+			Watcher::reset();
+			self::factory()->post->create( array( 'post_title' => 'Older site post' ) );
+			Watcher::flush();
+			add_filter( 'perfsearch_handle_query', '__return_true' );
+			$query = new WP_Query( array( 's' => 'older', 'fields' => 'ids' ) );
+			QueryHook::handle( $query );
+			remove_filter( 'perfsearch_handle_query', '__return_true' );
+			$this->assertSame( array(), $seen );
+			$this->assertEmpty( $query->get( 'post__in' ) );
+			$this->assertCount( count( Tables::ALL ), Tables::missing() );
+			$this->assertCount( 0, $this->pending( 'perfsearch_job_build' ) );
 
-		Lifecycle::maybe_setup_site();
-		$this->assertSame( array(), Tables::missing() );
-		$this->assertSame( 'building', State::get()['index'] );
+			Lifecycle::maybe_setup_site();
+			$this->assertSame( array(), Tables::missing() );
+			$this->assertSame( 'building', State::get()['index'] );
 
-		// A second call is a no-op: the same build request and the same tables.
-		$build_id = State::get()['build_id'];
-		$pending  = $this->pending( 'perfsearch_job_build' );
-		Lifecycle::maybe_setup_site();
-		$this->assertSame( $build_id, State::get()['build_id'] );
-		$this->assertSame( $pending, $this->pending( 'perfsearch_job_build' ) );
-		$this->assertSame( array(), Tables::missing() );
-		restore_current_blog();
+			// A second call is a no-op: the same build request and the same tables.
+			$build_id = State::get()['build_id'];
+			$pending  = $this->pending( 'perfsearch_job_build' );
+			Lifecycle::maybe_setup_site();
+			$this->assertSame( $build_id, State::get()['build_id'] );
+			$this->assertSame( $pending, $this->pending( 'perfsearch_job_build' ) );
+			$this->assertSame( array(), Tables::missing() );
+		} finally {
+			remove_filter( 'query', $spy );
+			remove_filter( 'perfsearch_handle_query', '__return_true' );
+			restore_current_blog();
+		}
 	}
 
 	/**
@@ -297,20 +307,24 @@ class LifecycleTest extends WP_UnitTestCase {
 		$site = wp_insert_site( array( 'domain' => 'search.example.org', 'path' => '/', 'title' => 'Search' ) );
 		$this->assertIsInt( $site );
 		switch_to_blog( $site );
-		$post_id = self::factory()->post->create( array( 'post_title' => 'Zanzibar clove harvest', 'post_content' => 'Zanzibar cloves.' ) );
-		BuildJob::run( microtime( true ) + 30 );
-		wp_cache_flush();
-		$this->assertSame( 'ready', State::get()['index'] );
-		add_filter( 'perfsearch_handle_query', '__return_true' );
-		$query = new WP_Query( array( 's' => 'zanzibar', 'fields' => 'ids' ) );
-		QueryHook::handle( $query );
-		remove_filter( 'perfsearch_handle_query', '__return_true' );
-		$from_docs = array_map( 'intval', $GLOBALS['wpdb']->get_col( 'SELECT post_id FROM ' . Tables::name( 'docs' ) ) );
-		$this->assertContains( $post_id, $from_docs );
-		$found = array_map( 'intval', $query->get( 'post__in' ) );
-		$this->assertContains( $post_id, $found );
-		$this->assertSame( array(), array_diff( $found, $from_docs ), 'Every hit comes from this site\'s own docs.' );
-		restore_current_blog();
-		wp_delete_site( $site );
+		try {
+			$post_id = self::factory()->post->create( array( 'post_title' => 'Zanzibar clove harvest', 'post_content' => 'Zanzibar cloves.' ) );
+			BuildJob::run( microtime( true ) + 30 );
+			wp_cache_flush();
+			$this->assertSame( 'ready', State::get()['index'] );
+			add_filter( 'perfsearch_handle_query', '__return_true' );
+			$query = new WP_Query( array( 's' => 'zanzibar', 'fields' => 'ids' ) );
+			QueryHook::handle( $query );
+			remove_filter( 'perfsearch_handle_query', '__return_true' );
+			$from_docs = array_map( 'intval', $GLOBALS['wpdb']->get_col( 'SELECT post_id FROM ' . Tables::name( 'docs' ) ) );
+			$this->assertContains( $post_id, $from_docs );
+			$found = array_map( 'intval', $query->get( 'post__in' ) );
+			$this->assertContains( $post_id, $found );
+			$this->assertSame( array(), array_diff( $found, $from_docs ), 'Every hit comes from this site\'s own docs.' );
+		} finally {
+			remove_filter( 'perfsearch_handle_query', '__return_true' );
+			restore_current_blog();
+			wp_delete_site( $site );
+		}
 	}
 }
