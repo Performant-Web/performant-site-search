@@ -47,7 +47,7 @@ class CleanupJobTest extends WP_UnitTestCase {
 		remove_all_filters( 'query' );
 		Lock::clear();
 		Jobs::unschedule_all();
-		Jobs::use_runner( null );
+		Jobs::use_runner( 'wp-cron' );
 		Tables::drop_all();
 		delete_option( 'perfsearch_db_version' );
 		delete_option( State::OPTION );

@@ -30,6 +30,8 @@ tests_add_filter(
 			require $perfsearch_woocommerce;
 		}
 		require dirname( __DIR__, 2 ) . '/performant-site-search.php';
+		// Tests that name no runner use WP-Cron, whatever else is loaded (Action Scheduler comes with WooCommerce or as a plugin).
+		\Performant\SiteSearch\Core\Jobs::use_runner( 'wp-cron' );
 	}
 );
 
