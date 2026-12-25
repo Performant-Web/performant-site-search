@@ -312,22 +312,37 @@ check_budget() {
 	fi
 }
 
-# tests/perf/search-timing.php through `wp eval-file`, as a person runs it, on the
-# index the stack has built (SPEC §10's five timed searches). Its stdout must be
-# one JSON object with five searches; its exit code is 0 (all medians under
-# 100 ms), 1 (one is slow) or 2 (not ready). On this small fixture anything but 0 fails.
+# tests/perf/search-timing.php through `wp eval-file`, as a person runs it, on the index
+# SPEC §10's five timed searches need. First the §12 fixture is seeded and its index built
+# (SPEC F7: a build already running exits 1, so run the queued jobs and poll status for up to 120 s;
+# on a fresh stack the fixture's save hooks queue a build that only Action Scheduler runs), so a fresh
+# stack is not red for a reason unrelated to the code. The checkout is bind-mounted in the
+# container (compose.yaml), so the files are visible there and nothing is copied.
+# The timing's stdout must be one JSON object with five searches; its exit code is 0 (all
+# medians under 100 ms), 1 (one is slow) or 2 (not ready).
 check_search_timing() {
-	local line
+	local line last
+	# shellcheck disable=SC2016 # expands inside the stack
+	step index-seed index-seed.log 'cd '"$PLUGIN"' && runuser -u www-data -- wp eval-file tests/fixtures/search/create.php >/dev/null || exit 2
+		runuser -u www-data -- wp performant-search build >/tmp/perfcron-build.txt 2>&1; echo "build exit $?"; tail -n1 /tmp/perfcron-build.txt
+		st=; for i in $(seq 24); do runuser -u www-data -- wp action-scheduler run >/dev/null 2>&1; st=$(runuser -u www-data -- wp performant-search status --format=json 2>/dev/null | node -e "let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{try{process.stdout.write(JSON.parse(s).state)}catch(e){}})"); [ "$st" = ready ] && break; sleep 5; done
+		[ "$st" = ready ] && exit 0
+		echo "index not ready after 120 s: $(tail -n1 /tmp/perfcron-build.txt)" >&2; exit 2'
+	if [ "$STATUS" != 0 ]; then
+		last="$(grep -m1 '^index not ready' "$LOGS/index-seed.log" || tail -n1 "$LOGS/index-seed.log")"
+		report FAIL "Search timing" "exit $STATUS; $last" "$SECS"
+		return 0
+	fi
 	# shellcheck disable=SC2016 # expands inside the stack
 	step search-timing search-timing.log 'cd '"$PLUGIN"' && runuser -u www-data -- wp eval-file tests/perf/search-timing.php >/tmp/perfcron-timing.json 2>/tmp/perfcron-timing.err
-		code=$?; cat /tmp/perfcron-timing.err; echo "exit $code"; cat /tmp/perfcron-timing.json
+		code=$?; echo "exit $code"; echo "stderr: $(tail -n1 /tmp/perfcron-timing.err)"; cat /tmp/perfcron-timing.json
 		[ "$code" = 0 ] || exit "$code"
 		node -e "const j = JSON.parse(require(\"fs\").readFileSync(\"/tmp/perfcron-timing.json\", \"utf8\")); if (!Array.isArray(j.searches) || j.searches.length !== 5) { console.log(\"not five searches\"); process.exit(1); }"'
 	line="$(grep -m1 '^exit ' "$LOGS/search-timing.log" || true)"
 	if [ "$STATUS" = 0 ]; then
 		report PASS "Search timing" "five searches, ${line:-exit 0}" "$SECS"
 	else
-		report FAIL "Search timing" "${line:-no exit code}; $(tail -n1 "$LOGS/search-timing.log")" "$SECS"
+		report FAIL "Search timing" "${line:-no exit code}; $(grep -m1 '^stderr: ' "$LOGS/search-timing.log" || tail -n1 "$LOGS/search-timing.log")" "$SECS"
 	fi
 }
 
