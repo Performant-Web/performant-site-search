@@ -28,9 +28,10 @@ final class Ranker {
 	 * @param int                                          $n          Indexed posts.
 	 * @param float                                        $avg        Average length of an indexed post.
 	 * @param int                                          $limit      Most rows to return.
+	 * @param array<string, mixed>|null                    $weights    Weights::get(); null reads it.
 	 * @return array<string, mixed>|WP_Error Mode ('all' or 'any') and rows (id, score, matched, whole).
 	 */
-	public static function rank( array $matches, array $post_types, int $n, float $avg, int $limit ) {
+	public static function rank( array $matches, array $post_types, int $n, float $avg, int $limit, ?array $weights = null ) {
 		$none = array(
 			'mode' => 'any',
 			'rows' => array(),
@@ -43,16 +44,18 @@ final class Ranker {
 			return $none;
 		}
 		global $wpdb;
-		$types = implode( ', ', array_fill( 0, count( $post_types ), '%s' ) );
-		$f     = '( 5 * p.tf_title + 2 * p.tf_excerpt + 2 * p.tf_terms + p.tf_content )';
-		$part  = "( m.idf * $f * 2.2e0 ) / ( $f + " . self::K1 . 'e0 * ( ' . ( 1 - self::B ) . 'e0 + ' . self::B . 'e0 * d.len / %s ) )';
-		$sql   = 'SELECT r.post_id, SUM(r.s) AS score, COUNT(*) AS matched, SUM(r.w) AS whole FROM ('
-			. " SELECT p.post_id, m.qi, MAX( m.weight * $part ) AS s, MAX(m.whole) AS w FROM ( $from ) m"
-			. ' JOIN ' . Tables::name( 'postings' ) . ' p ON p.term_id = m.term_id'
+		$weights = $weights ?? Weights::get();
+		$boost   = self::boost( $weights );
+		$types   = implode( ', ', array_fill( 0, count( $post_types ), '%s' ) );
+		$f       = self::field_sum( $weights['weights'] );
+		$part    = "( m.idf * $f * 2.2e0 ) / ( $f + " . self::K1 . 'e0 * ( ' . ( 1 - self::B ) . 'e0 + ' . self::B . 'e0 * d.len / %s ) )';
+		$sql     = 'SELECT r.post_id, SUM(r.s) AS score, COUNT(*) AS matched, SUM(r.w) AS whole FROM ('
+			. " SELECT p.post_id, m.qi, MAX( m.weight * $part * {$boost[0]} ) AS s, MAX(m.whole) AS w FROM ( $from ) m"
+			. ' JOIN ' . Tables::name( 'postings' ) . " p ON p.term_id = m.term_id AND $f > 0"
 			. ' JOIN ' . Tables::name( 'docs' ) . " d ON d.post_id = p.post_id AND d.post_type IN ( $types )"
 			. ' GROUP BY p.post_id, m.qi ) r GROUP BY r.post_id'
 			. ' ORDER BY matched DESC, whole DESC, score DESC, r.post_id DESC LIMIT %d';
-		$args  = array_merge( array( self::num( $avg ) ), array_values( $post_types ), array( $limit ) );
+		$args    = array_merge( array( self::num( $avg ) ), $boost[1], array_values( $post_types ), array( $limit ) );
 
 		$previous = $wpdb->suppress_errors( true );
 		$rows     = $wpdb->get_results( $wpdb->prepare( $sql, ...$args ), ARRAY_A );
@@ -62,6 +65,41 @@ final class Ranker {
 			return new WP_Error( 'perfsearch_db', $error );
 		}
 		return self::shape( $rows, count( $matches ) );
+	}
+
+	/**
+	 * The weighted field sum f (SPEC F9); the weights are validated whole numbers.
+	 *
+	 * @param array<string, int> $w Field weights.
+	 */
+	private static function field_sum( array $w ): string {
+		return '( ' . (int) $w['title'] . ' * p.tf_title + ' . (int) $w['excerpt'] . ' * p.tf_excerpt + ' . (int) $w['terms'] . ' * p.tf_terms + '
+			. (int) $w['content'] . ' * p.tf_content + ' . (int) $w['comments'] . ' * p.tf_comments )';
+	}
+
+	/**
+	 * The post type weight times the recency factor, as SQL on d, and its placeholder values.
+	 *
+	 * @param array<string, mixed> $weights Weights::get().
+	 * @return array{0: string, 1: string[]}
+	 */
+	private static function boost( array $weights ): array {
+		$sql  = '1e0';
+		$args = array();
+		if ( $weights['type_weights'] ) {
+			$sql = 'CASE d.post_type';
+			foreach ( $weights['type_weights'] as $slug => $w ) {
+				$sql   .= ' WHEN %s THEN %s + 0e0';
+				$args[] = (string) $slug;
+				$args[] = self::num( (float) $w );
+			}
+			$sql .= ' ELSE 1e0 END';
+		}
+		$m = Weights::RECENCY[ $weights['recency'] ] ?? 0.0;
+		if ( $m > 0 ) {
+			$sql .= ' * ( 1e0 + ' . self::num( $m ) . ' * POW( 2e0, -GREATEST( DATEDIFF( UTC_DATE(), d.posted ), 0 ) / 365e0 ) )';
+		}
+		return array( '( ' . $sql . ' )', $args );
 	}
 
 	/**

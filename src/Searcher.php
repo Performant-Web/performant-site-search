@@ -69,7 +69,7 @@ final class Searcher {
 
 		$avg    = (int) ( $state['total_len'] ?? 0 ) / $docs;
 		$limit  = (int) apply_filters( 'perfsearch_max_results', 500 ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- our prefix is perfsearch_.
-		$ranked = Ranker::rank( array_values( $by_term ), $post_types, $docs, $avg, $limit );
+		$ranked = Ranker::rank( array_values( $by_term ), $post_types, $docs, $avg, $limit, Weights::get() );
 		if ( is_wp_error( $ranked ) ) {
 			return self::failed( $ranked );
 		}

@@ -69,6 +69,13 @@ class IndexerTest extends WP_UnitTestCase {
 		$this->assertSame( '36', $wpdb->get_var( 'SELECT len FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = ' . $post->ID ) );
 	}
 
+	public function test_posted_is_the_gmt_date() {
+		global $wpdb;
+		$post = $this->post( 'Dated', 'Some text', array( 'post_date' => '2020-03-04 10:00:00', 'post_date_gmt' => '2020-03-04 10:00:00' ) );
+		$this->indexer()->index( $post );
+		$this->assertSame( '2020-03-04', $wpdb->get_var( $wpdb->prepare( 'SELECT posted FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = %d', $post->ID ) ) );
+	}
+
 	public function test_word_cap() {
 		$words = array();
 		for ( $i = 0; $i < 3500; $i++ ) {
