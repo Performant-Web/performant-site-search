@@ -11,6 +11,7 @@ namespace Performant\SiteSearch\Tests;
 
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
+use Performant\SiteSearch\Pairs;
 use Performant\SiteSearch\Tables;
 use Performant\SiteSearch\Tokenizer;
 use WP_UnitTestCase;
@@ -114,7 +115,7 @@ class IndexerTest extends WP_UnitTestCase {
 	 * then 9 in the transaction: START TRANSACTION, the old postings SELECT, DELETE, the doc_count UPDATE of
 	 * the old words, the words SELECT (no new words, so no INSERT IGNORE), the postings INSERT (one chunk of
 	 * 300 words), the doc_count UPDATE of the new words, the docs REPLACE and COMMIT. A post new to the index
-	 * adds 2 in make_room() (the docs lookup and the COUNT/MIN). The ceiling of 12 leaves two statements of room.
+	 * adds 2 in make_room() (the docs lookup and the COUNT/MIN). With the pairs DELETE and INSERT it is 12 (SPEC §10 v0.2); the ceiling is 14.
 	 * The count is taken after the Indexer is built, so the test's own COUNT of the dictionary is not in it.
 	 */
 	public function test_reindex_statement_budget() {
@@ -135,7 +136,52 @@ class IndexerTest extends WP_UnitTestCase {
 		add_filter( 'query', $count_it );
 		$indexer->index( $post );
 		remove_filter( 'query', $count_it );
-		$this->assertLessThanOrEqual( 12, $count );
+		$this->assertLessThanOrEqual( 14, $count );
+	}
+
+	public function test_pairs_are_stored_and_removed() {
+		$post = $this->post( 'Red fox', 'A red fox crossed the road.' );
+		$this->indexer()->index( $post );
+		$this->assertSame( 1, $this->rowcount( 'pairs', 'post_id = ' . $post->ID . ' AND pair = ' . Pairs::hash( 'red', 'fox' ) ) );
+		$this->assertTrue( $this->indexer()->remove( $post->ID ) );
+		$this->assertSame( 0, $this->rowcount( 'pairs', 'post_id = ' . $post->ID ) );
+	}
+
+	public function test_pairs_are_capped_at_3000() {
+		$words = array();
+		for ( $i = 0; $i < 1800; $i++ ) {
+			$words[] = 'w' . $i . 'x';
+		}
+		// 1,800 different words in a row: 1,799 pairs; repeat shifted by one for 3,500 different pairs.
+		$text = implode( ' ', $words ) . ' ' . implode( ' ', array_reverse( $words ) );
+		$post = $this->post( 'Many', $text );
+		$this->indexer()->index( $post );
+		$this->assertSame( 3000, $this->rowcount( 'pairs', 'post_id = ' . $post->ID ) );
+	}
+
+	public function test_evicted_post_loses_its_pairs() {
+		$b = $this->post( 'Beta fox' );
+		$c = $this->post( 'Gamma fox' );
+		add_filter( 'perfsearch_max_posts', fn() => 1 );
+		$this->indexer()->index( $b );
+		$this->indexer()->index( $c );
+		$this->assertSame( 0, $this->rowcount( 'pairs', 'post_id = ' . $b->ID ) );
+		$this->assertSame( 1, $this->rowcount( 'pairs', 'post_id = ' . $c->ID ) );
+	}
+
+	public function test_failed_pairs_insert_keeps_earlier_pairs() {
+		$post = $this->post( 'Red fox' );
+		$this->indexer()->index( $post );
+		wp_update_post( array( 'ID' => $post->ID, 'post_title' => 'Blue whale' ) );
+		$fail = fn( $sql ) => 0 === strpos( $sql, 'INSERT INTO ' . Tables::name( 'pairs' ) ) ? 'INSERT INTO nowhere_at_all VALUES (1)' : $sql;
+		add_filter( 'query', $fail );
+		ob_start();
+		$result = $this->indexer()->index( get_post( $post->ID ) );
+		ob_get_clean();
+		remove_filter( 'query', $fail );
+		$this->assertWPError( $result );
+		$this->assertSame( 1, $this->rowcount( 'pairs', 'post_id = ' . $post->ID . ' AND pair = ' . Pairs::hash( 'red', 'fox' ) ) );
+		$this->assertSame( 0, $this->rowcount( 'pairs', 'post_id = ' . $post->ID . ' AND pair = ' . Pairs::hash( 'blue', 'whale' ) ) );
 	}
 
 	public function test_post_cap() {
