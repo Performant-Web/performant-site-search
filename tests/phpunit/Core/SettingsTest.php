@@ -63,6 +63,10 @@ class SettingsTest extends WP_UnitTestCase {
 		$this->assertContains( $this->autoload( 'perfsearch_keep_data' ), array( 'off', 'no', 'auto-off' ) );
 	}
 
+	/**
+	 * SPEC §10 (v0.2 autoload row) budgets 30 types with slugs of up to 12 characters. WordPress allows 20,
+	 * but 30 twenty-character slugs plus their weights cannot fit under 2,000 bytes; keep the two in step.
+	 */
 	public function test_autoload_budget_with_thirty_types() {
 		$slugs   = array();
 		$weights = array();
