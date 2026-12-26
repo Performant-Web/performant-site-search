@@ -321,7 +321,7 @@ final class Rest {
 	 */
 	public static function test( WP_REST_Request $request ) {
 		$text = mb_substr( (string) $request->get_param( 'q' ), 0, self::MAX_QUERY );
-		if ( ! Tokenizer::words( $text ) ) {
+		if ( ! QueryParser::parse( $text )['words'] ) {
 			return Routes::error( 'perfsearch_no_words', __( 'Type at least one word of two letters or more.', 'performant-site-search' ), 400 );
 		}
 		$state = State::get();
@@ -336,12 +336,20 @@ final class Rest {
 		}
 		return new WP_REST_Response(
 			array(
-				'words'   => $result['words'],
-				'dropped' => $result['dropped'],
-				'matches' => $result['matches'],
-				'mode'    => $result['mode'],
-				'total'   => $result['total'],
-				'rows'    => self::rows( $result['rows'] ),
+				'words'    => $result['words'],
+				'dropped'  => $result['dropped'],
+				'required' => $result['required'],
+				'excluded' => $result['excluded'],
+				'phrases'  => array_map(
+					static function ( $words ) {
+						return implode( ' ', $words );
+					},
+					$result['phrases']
+				),
+				'matches'  => $result['matches'],
+				'mode'     => $result['mode'],
+				'total'    => $result['total'],
+				'rows'     => self::rows( $result['rows'] ),
 			),
 			200
 		);

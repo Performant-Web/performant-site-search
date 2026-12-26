@@ -142,11 +142,14 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->assertSame( array( 1, 2 ), $rows );
 	}
 
-	public function test_not_handled() {
+	public function test_left_out_word_is_handled() {
 		$this->assertSame( array( 6 ), $this->rows( '/?s=-bread+soup' ) );
+	}
+
+	public function test_not_handled() {
 		$this->ours = array();
-		global $wp_query;
 		$this->go_to( '/?s=!!!' );
+		global $wp_query;
 		$this->assertEmpty( $wp_query->get( 'post__in' ) );
 		$this->assertNotSame( 'post__in', $wp_query->get( 'orderby' ) );
 		$this->assertStringNotContainsString( 'perfsearch_', $wp_query->request );
@@ -176,6 +179,10 @@ class QueryHookTest extends WP_UnitTestCase {
 		$ids = wp_list_pluck( $q->posts, 'ID' );
 		$this->assertSame( array( $this->ids[1], $this->ids[3] ), array_map( 'intval', $ids ) );
 		$q = new WP_Query( array( 's' => '-bread soup' ) );
+		$this->assertStringNotContainsString( 'LIKE', $q->request );
+		$q = new WP_Query( array( 's' => '-bread' ) );
+		$this->assertStringContainsString( 'LIKE', $q->request );
+		$q = new WP_Query( array( 's' => '-"red fox"' ) );
 		$this->assertStringContainsString( 'LIKE', $q->request );
 	}
 

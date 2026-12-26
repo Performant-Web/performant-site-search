@@ -35,6 +35,8 @@ final class QueryHook {
 		if ( ! is_string( $text ) || '' === $text || ! isset( wp_load_alloptions()['perfsearch_db_version'] ) ) {
 			return;
 		}
+		// The request's "s" arrives slashed; a quote typed for a phrase must reach the parser as a quote.
+		$text = wp_unslash( $text );
 		if ( ! self::wanted( $query, $text ) ) {
 			return;
 		}
@@ -133,12 +135,7 @@ final class QueryHook {
 		if ( $query->get( 'exact' ) || $query->get( 'sentence' ) ) {
 			return false;
 		}
-		foreach ( (array) preg_split( '/\s+/', trim( $text ) ) as $piece ) {
-			if ( is_string( $piece ) && str_starts_with( $piece, '-' ) ) {
-				return false;
-			}
-		}
-		return array() !== Tokenizer::words( $text );
+		return array() !== QueryParser::parse( $text )['words'];
 	}
 
 	/**
