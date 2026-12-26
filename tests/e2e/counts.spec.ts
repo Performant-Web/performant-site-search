@@ -8,6 +8,8 @@ test.beforeAll( () => {
 	testsCli( 'wp option delete perfsearch_settings perfsearch_state' );
 	testsCli( 'wp option update perfsearch_db_version 1' );
 	searchFixture();
+	// Creating the posts may have queued a build (the 1 to 2 migration); start from a clean state so ours is the one that runs (as ranking-settings.spec.ts).
+	testsCli( 'wp option delete perfsearch_state' );
 	testsCli( 'wp performant-search build' );
 	testsCli( 'wp option update perfsearch_settings \'{"log":true}\' --format=json' );
 } );

@@ -17,12 +17,14 @@ const ROUTES: { method: 'GET' | 'POST'; path: string; query?: Record< string, st
 	{ method: 'POST', path: '/performant-search/v1/update' },
 	{ method: 'POST', path: '/performant-search/v1/jobs/cancel' },
 	{ method: 'POST', path: '/performant-search/v1/settings', data: { keep_data: true, post_types: [ 'post' ] } },
+	{ method: 'POST', path: '/performant-search/v1/ranking', data: { recency: 'off' } }, // added by #184 (the Ranking tab's form)
 	{ method: 'POST', path: '/performant-search/v1/log/clear' }, // added by #115/#117 (the Searches tab's Clear counts)
 	{ method: 'GET', path: '/performant-search/v1/test', query: { q: 'bread' } },
 ];
 const REST: string[] = [ NAMESPACE_INDEX, ...ROUTES.map( ( route ) => route.path ) ];
 const AJAX: string[] = [];
-const ADMIN_POST: string[] = [ 'admin_post_perfsearch_settings' ]; // the Settings tab's form, nonce action perfsearch_settings
+// The Settings tab's form (nonce action perfsearch_settings) and the Ranking tab's form (perfsearch_ranking, added by #184).
+const ADMIN_POST: string[] = [ 'admin_post_perfsearch_ranking', 'admin_post_perfsearch_settings' ];
 
 const SUBSCRIBER = { username: 'perfsearch_subscriber', password: 'Sub-scriber-1-pass!' };
 
@@ -34,12 +36,14 @@ function ourState(): string {
 	return wpCli( 'option get perfsearch_settings --format=json' ) + wpCli( 'option get perfsearch_state --format=json' );
 }
 
-/** The Settings tab's form post, as it would save with confirmation. Anonymous users have no admin-post hook (400). */
-async function sendForm( context: APIRequestContext, nonce: string ) {
-	return context.post( '/wp-admin/admin-post.php', {
-		maxRedirects: 0,
-		form: { action: 'perfsearch_settings', tab: 'settings', 'post_types[]': 'post', keep_data: '1', confirm: '1', _wpnonce: nonce },
-	} );
+const FORMS = {
+	settings: { action: 'perfsearch_settings', tab: 'settings', 'post_types[]': 'post', keep_data: '1', confirm: '1' },
+	ranking: { action: 'perfsearch_ranking', tab: 'ranking', recency: 'mild' },
+} as const;
+
+/** A tab's form post, as it would save. Anonymous users have no admin-post hook (400). */
+async function sendForm( context: APIRequestContext, form: keyof typeof FORMS, nonce: string ) {
+	return context.post( '/wp-admin/admin-post.php', { maxRedirects: 0, form: { ...FORMS[ form ], _wpnonce: nonce } } );
 }
 
 async function send( context: APIRequestContext, route: Route, headers: Record< string, string > = {} ) {
@@ -84,6 +88,8 @@ wpTest.describe( 'Org pain suite: our entry points', () => {
 			expect( subscriberNonce, "the subscriber's own REST nonce" ).not.toBe( '' );
 			const formProbe = await subscriberPage.request.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=perfsearch_settings' );
 			const subscriberFormNonce = ( ( await formProbe.json() ) as Probe ).nonce;
+			const rankingProbe = await subscriberPage.request.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=perfsearch_ranking' );
+			const subscriberRankingNonce = ( ( await rankingProbe.json() ) as Probe ).nonce;
 
 			const before = ourState();
 			for ( const route of ROUTES ) {
@@ -98,14 +104,16 @@ wpTest.describe( 'Org pain suite: our entry points', () => {
 					expect( [ 401, 403 ], `${ what } is refused (got ${ response.status() })` ).toContain( response.status() );
 				}
 			}
-			const formRefused = [
-				[ 'the settings form as anonymous', await sendForm( anonymous, 'anything' ) ],
-				[ 'the settings form as a subscriber, with their own valid nonce', await sendForm( subscriberPage.request, subscriberFormNonce ) ],
-				[ 'the settings form as the administrator, without a nonce', await sendForm( page.request, '' ) ],
-				[ 'the settings form as the administrator, with a wrong nonce', await sendForm( page.request, 'wrong00nonce' ) ],
-			] as const;
-			for ( const [ what, response ] of formRefused ) {
-				expect( [ 400, 401, 403 ], `${ what } is refused (got ${ response.status() })` ).toContain( response.status() );
+			for ( const [ form, nonce ] of [ [ 'settings', subscriberFormNonce ], [ 'ranking', subscriberRankingNonce ] ] as const ) {
+				const formRefused = [
+					[ `the ${ form } form as anonymous`, await sendForm( anonymous, form, 'anything' ) ],
+					[ `the ${ form } form as a subscriber, with their own valid nonce`, await sendForm( subscriberPage.request, form, nonce ) ],
+					[ `the ${ form } form as the administrator, without a nonce`, await sendForm( page.request, form, '' ) ],
+					[ `the ${ form } form as the administrator, with a wrong nonce`, await sendForm( page.request, form, 'wrong00nonce' ) ],
+				] as const;
+				for ( const [ what, response ] of formRefused ) {
+					expect( [ 400, 401, 403 ], `${ what } is refused (got ${ response.status() })` ).toContain( response.status() );
+				}
 			}
 			expect( ourState(), 'refused requests changed nothing' ).toBe( before );
 		} finally {
