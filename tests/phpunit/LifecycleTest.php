@@ -18,6 +18,7 @@ use Performant\SiteSearch\QueryHook;
 use Performant\SiteSearch\Watcher;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
+use Performant\SiteSearch\Tokenizer;
 use WP_Query;
 use WP_UnitTestCase;
 
@@ -68,7 +69,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertSame( $before, $after );
 
 		$this->assertSame( array(), Tables::missing() );
-		$this->assertSame( '1', get_option( 'perfsearch_db_version' ) );
+		$this->assertSame( (string) Lifecycle::DB_VERSION, get_option( 'perfsearch_db_version' ) );
 		$autoload = $GLOBALS['wpdb']->get_var( "SELECT autoload FROM {$GLOBALS['wpdb']->options} WHERE option_name = 'perfsearch_db_version'" );
 		$this->assertContains( $autoload, array( 'yes', 'on', 'auto-on', 'auto' ) );
 		$state = State::get();
@@ -115,12 +116,12 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertNull( Lock::current() );
 		$this->assertSame( array(), Tables::missing() );
 		$this->assertNotFalse( get_option( State::OPTION ) );
-		$this->assertSame( '1', get_option( 'perfsearch_db_version' ) );
+		$this->assertSame( (string) Lifecycle::DB_VERSION, get_option( 'perfsearch_db_version' ) );
 	}
 
 	public function test_maybe_upgrade_runs_no_query_and_sets_nothing() {
 		global $wpdb;
-		update_option( 'perfsearch_db_version', '1', true );
+		update_option( 'perfsearch_db_version', (string) Lifecycle::DB_VERSION, true );
 		$queries = $wpdb->num_queries;
 		Lifecycle::maybe_upgrade();
 		$this->assertSame( $queries, $wpdb->num_queries );
@@ -128,6 +129,84 @@ class LifecycleTest extends WP_UnitTestCase {
 		delete_option( 'perfsearch_db_version' );
 		Lifecycle::maybe_upgrade();
 		$this->assertFalse( get_option( 'perfsearch_db_version' ) );
+	}
+
+	/** Turns the current Schema 2 tables into what v0.1 left behind. */
+	private function make_v01_database(): void {
+		global $wpdb;
+		Lifecycle::activate();
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'pairs' ) );
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'rules' ) );
+		$wpdb->query( 'ALTER TABLE ' . Tables::name( 'docs' ) . ' DROP COLUMN posted, DROP COLUMN lang' );
+		$wpdb->query( 'ALTER TABLE ' . Tables::name( 'postings' ) . ' DROP COLUMN tf_comments' );
+		Jobs::unschedule_all();
+		update_option( 'perfsearch_db_version', '1', true );
+		State::write(
+			static function () {
+				return array(
+					'index'     => 'ready',
+					'tokenizer' => 1,
+				);
+			}
+		);
+	}
+
+	private function columns( string $short ): array {
+		global $wpdb;
+		return $wpdb->get_col( 'SHOW COLUMNS FROM ' . Tables::name( $short ) );
+	}
+
+	public function test_migration_2_adds_schema_2_and_rebuilds() {
+		$this->make_v01_database();
+		$this->assertNotContains( 'lang', $this->columns( 'docs' ) );
+
+		Lifecycle::maybe_upgrade();
+
+		$this->assertSame( '2', get_option( 'perfsearch_db_version' ) );
+		$this->assertSame( array(), Tables::missing() );
+		$this->assertContains( 'posted', $this->columns( 'docs' ) );
+		$this->assertContains( 'lang', $this->columns( 'docs' ) );
+		$this->assertContains( 'tf_comments', $this->columns( 'postings' ) );
+		$this->assertSame( 'building', State::get()['index'] );
+
+		BuildJob::run( microtime( true ) + 60 );
+		$state = State::get();
+		$this->assertSame( 'ready', $state['index'] );
+		$this->assertSame( Tokenizer::VERSION, $state['tokenizer'] );
+	}
+
+	public function test_migration_2_twice_is_harmless_and_requests_one_build() {
+		global $wpdb;
+		$this->make_v01_database();
+		Lifecycle::maybe_upgrade();
+		update_option( 'perfsearch_db_version', '1', true );
+		$wpdb->last_error = '';
+		Lifecycle::maybe_upgrade();
+		$this->assertSame( '', $wpdb->last_error );
+		$this->assertSame( '2', get_option( 'perfsearch_db_version' ) );
+		$this->assertCount( 1, $this->pending( 'perfsearch_job_build' ) );
+	}
+
+	public function test_migration_2_failure_keeps_version_and_stops() {
+		global $wpdb;
+		$this->make_v01_database();
+		add_filter(
+			'query',
+			static function ( $sql ) use ( $wpdb ) {
+				return false !== strpos( $sql, 'ALTER TABLE ' . $wpdb->prefix . 'perfsearch_docs' ) ? 'ALTER TABLE ???' : $sql;
+			}
+		);
+		Lifecycle::maybe_upgrade();
+		$this->assertSame( '1', get_option( 'perfsearch_db_version' ) );
+		$state = State::get();
+		$this->assertSame( 'stopped', $state['index'] );
+		$this->assertSame( 'table_missing', $state['stopped_by'] );
+	}
+
+	public function test_uninstall_without_keep_drops_all_eight() {
+		Lifecycle::activate();
+		Lifecycle::uninstall();
+		$this->assertCount( 8, Tables::missing() );
 	}
 
 	public function test_uninstall_removes_everything() {
@@ -147,7 +226,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		update_option( 'perfsearch_keep_data', 1 );
 		Events::record( 'x' );
 		Lifecycle::uninstall();
-		$this->assertSame( array( 'terms', 'trigrams', 'postings', 'docs', 'pairs', 'queue', 'rules' ), Tables::missing() );
+		$this->assertSame( array( 'terms', 'trigrams', 'postings', 'docs', 'pairs', 'queue' ), Tables::missing() );
 		$names = $this->ours();
 		sort( $names );
 		$this->assertSame( array( 'perfsearch_events', 'perfsearch_settings' ), $names );
@@ -211,7 +290,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		$this->assertIsInt( $site );
 		switch_to_blog( $site );
 		$this->assertSame( array(), Tables::missing() );
-		$this->assertSame( '1', get_option( 'perfsearch_db_version' ) );
+		$this->assertSame( (string) Lifecycle::DB_VERSION, get_option( 'perfsearch_db_version' ) );
 		$this->assertSame( 'building', State::get()['index'] );
 		update_option( Lifecycle::KEEP_OPTION, 1 );
 		$this->assertNotEmpty( $this->ours() );

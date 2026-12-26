@@ -20,8 +20,8 @@ use Performant\SiteSearch\Jobs\Lock;
  */
 final class Lifecycle {
 
-	/** The schema version this code expects; v0.1 is version 1. */
-	const DB_VERSION = 1;
+	/** The schema version this code expects; v0.1 is version 1, v0.2 is version 2. */
+	const DB_VERSION = 2;
 
 	const VERSION_OPTION = 'perfsearch_db_version';
 	const KEEP_OPTION    = 'perfsearch_keep_data';
@@ -115,7 +115,12 @@ final class Lifecycle {
 		}
 		foreach ( self::migrations() as $version => $migrate ) {
 			if ( $version > (int) $stored ) {
-				$migrate();
+				$result = $migrate();
+				if ( is_wp_error( $result ) ) {
+					// Leave the version where it was so the next request tries again.
+					self::fail_activation( $result->get_error_message() );
+					return;
+				}
 			}
 		}
 		update_option( self::VERSION_OPTION, (string) self::DB_VERSION, true );
@@ -173,12 +178,21 @@ final class Lifecycle {
 	}
 
 	/**
-	 * Migrations by the version they produce: none in v0.1.
+	 * Migrations by the version they produce. Each is idempotent (CORE C12) and returns true or a WP_Error.
 	 *
 	 * @return array<int, callable>
 	 */
 	private static function migrations(): array {
-		return array();
+		return array(
+			// Schema 2: new columns and tables, then a build. Only a build writes the state's tokenizer.
+			2 => static function () {
+				$result = Tables::upgrade();
+				if ( ! is_wp_error( $result ) ) {
+					BuildJob::request();
+				}
+				return $result;
+			},
+		);
 	}
 
 	/**
@@ -216,7 +230,7 @@ final class Lifecycle {
 
 		$previous = $wpdb->suppress_errors( true );
 		foreach ( Tables::ALL as $short ) {
-			if ( 'log' === $short && $keep ) {
+			if ( $keep && in_array( $short, Tables::OPTIONAL, true ) ) {
 				continue;
 			}
 			$wpdb->query( 'DROP TABLE IF EXISTS `' . Tables::name( $short ) . '`' );

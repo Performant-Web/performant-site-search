@@ -41,6 +41,13 @@ class TablesTest extends WP_UnitTestCase {
 		$this->assertSame( array(), Tables::ensure() );
 	}
 
+	public function test_upgrade_is_idempotent_on_a_current_schema() {
+		Tables::ensure();
+		$this->assertTrue( Tables::upgrade() );
+		$this->assertTrue( Tables::upgrade() );
+		$this->assertSame( array(), Tables::missing() );
+	}
+
 	public function test_names_use_the_site_prefix() {
 		global $wpdb;
 		$this->assertSame( $wpdb->prefix . 'perfsearch_docs', Tables::name( 'docs' ) );
