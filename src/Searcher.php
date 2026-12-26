@@ -32,9 +32,10 @@ final class Searcher {
 	 * @param string               $text       What the visitor typed.
 	 * @param string[]             $post_types Post types to answer for.
 	 * @param array<string, mixed> $state      The state, as State::get() returned it.
+	 * @param string               $language   A language code, or empty for every post.
 	 * @return array<string, mixed>|WP_Error words, dropped, matches, mode, total, rows; or perfsearch_search_failed.
 	 */
-	public static function search( string $text, array $post_types, array $state ) {
+	public static function search( string $text, array $post_types, array $state, string $language = '' ) {
 		$result = self::empty_result();
 		$words  = array_slice( array_values( array_unique( Tokenizer::words( $text ) ) ), 0, self::MAX_WORDS );
 		$docs   = (int) ( $state['docs'] ?? 0 );
@@ -69,7 +70,7 @@ final class Searcher {
 
 		$avg    = (int) ( $state['total_len'] ?? 0 ) / $docs;
 		$limit  = (int) apply_filters( 'perfsearch_max_results', 500 ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- our prefix is perfsearch_.
-		$ranked = Ranker::rank( array_values( $by_term ), $post_types, $docs, $avg, $limit, Weights::get() );
+		$ranked = Ranker::rank( array_values( $by_term ), $post_types, $docs, $avg, $limit, Weights::get(), $language );
 		if ( is_wp_error( $ranked ) ) {
 			return self::failed( $ranked );
 		}

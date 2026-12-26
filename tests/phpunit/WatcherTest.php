@@ -275,4 +275,14 @@ class WatcherTest extends WP_UnitTestCase {
 		$this->shutdown();
 		$this->assertSame( 1, Events::count_since( 'queue', time() - 3600 ) );
 	}
+
+	public function test_queue_post_action_is_one_queue_statement() {
+		do_action( 'perfsearch_queue_post', $this->ids[6] );
+		do_action( 'perfsearch_queue_post', 0 );
+		$this->sql = array();
+		$this->shutdown();
+		$this->assertCount( 1, $this->sql );
+		$this->assertStringContainsString( Tables::name( 'queue' ), $this->sql[0] );
+		$this->assertSame( array( $this->ids[6] ), $this->queued() );
+	}
 }

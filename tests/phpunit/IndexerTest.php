@@ -227,4 +227,21 @@ class IndexerTest extends WP_UnitTestCase {
 		$this->assertSame( '0', $wpdb->get_var( 'SELECT len FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = ' . $post->ID ) );
 		$this->assertSame( 0, $this->rowcount( 'postings', 'post_id = ' . $post->ID ) );
 	}
+
+	public function test_post_language_is_stored() {
+		global $wpdb;
+		$post = $this->post( 'Bonjour', 'Un texte' );
+		$lang = static fn() => 'fr';
+		add_filter( 'perfsearch_post_language', $lang );
+		$this->indexer()->index( $post );
+		$this->assertSame( 'fr', $wpdb->get_var( 'SELECT lang FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = ' . $post->ID ) );
+		remove_filter( 'perfsearch_post_language', $lang );
+		$long = static fn() => str_repeat( 'a', 25 );
+		add_filter( 'perfsearch_post_language', $long );
+		$this->indexer()->index( $post );
+		$this->assertSame( 'x', $wpdb->get_var( 'SELECT CONCAT( \'x\', lang ) FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = ' . $post->ID ) );
+		remove_filter( 'perfsearch_post_language', $long );
+		$this->indexer()->index( $post );
+		$this->assertSame( 'x', $wpdb->get_var( 'SELECT CONCAT( \'x\', lang ) FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = ' . $post->ID ) );
+	}
 }

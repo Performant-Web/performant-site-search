@@ -51,6 +51,7 @@ final class Watcher {
 		add_action( 'deleted_post', array( self::class, 'post_deleted' ), 10, 2 );
 		add_action( 'set_object_terms', array( self::class, 'object_changed' ), 10, 1 );
 		add_action( 'deleted_term_relationships', array( self::class, 'object_changed' ), 10, 1 );
+		add_action( 'perfsearch_queue_post', array( self::class, 'queue_post' ), 10, 1 );
 		add_action( 'edited_term', array( self::class, 'term_edited' ), 10, 3 );
 	}
 
@@ -136,6 +137,17 @@ final class Watcher {
 	 */
 	public static function object_changed( $object_id ): void {
 		self::post_id_changed( $object_id );
+	}
+
+	/**
+	 * Action perfsearch_queue_post: asks for a post to be indexed again, exactly as a save does.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public static function queue_post( $post_id ): void {
+		if ( (int) $post_id > 0 ) {
+			self::post_id_changed( (int) $post_id );
+		}
 	}
 
 	/**

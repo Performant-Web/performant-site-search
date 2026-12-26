@@ -44,7 +44,7 @@ final class QueryHook {
 			return;
 		}
 
-		$result = Searcher::search( $text, $types, $state );
+		$result = Searcher::search( $text, $types, $state, Languages::for_query( $query ) );
 		if ( is_wp_error( $result ) ) {
 			self::record_failure( $result, $state );
 			return;

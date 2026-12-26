@@ -29,9 +29,10 @@ final class Ranker {
 	 * @param float                                        $avg        Average length of an indexed post.
 	 * @param int                                          $limit      Most rows to return.
 	 * @param array<string, mixed>|null                    $weights    Weights::get(); null reads it.
+	 * @param string                                       $language   A language code; empty means every post. Posts with no code always qualify.
 	 * @return array<string, mixed>|WP_Error Mode ('all' or 'any') and rows (id, score, matched, whole).
 	 */
-	public static function rank( array $matches, array $post_types, int $n, float $avg, int $limit, ?array $weights = null ) {
+	public static function rank( array $matches, array $post_types, int $n, float $avg, int $limit, ?array $weights = null, string $language = '' ) {
 		$none = array(
 			'mode' => 'any',
 			'rows' => array(),
@@ -52,10 +53,10 @@ final class Ranker {
 		$sql     = 'SELECT r.post_id, SUM(r.s) AS score, COUNT(*) AS matched, SUM(r.w) AS whole FROM ('
 			. " SELECT p.post_id, m.qi, MAX( m.weight * $part * {$boost[0]} ) AS s, MAX(m.whole) AS w FROM ( $from ) m"
 			. ' JOIN ' . Tables::name( 'postings' ) . " p ON p.term_id = m.term_id AND $f > 0"
-			. ' JOIN ' . Tables::name( 'docs' ) . " d ON d.post_id = p.post_id AND d.post_type IN ( $types )"
+			. ' JOIN ' . Tables::name( 'docs' ) . " d ON d.post_id = p.post_id AND d.post_type IN ( $types )" . ( '' === $language ? '' : " AND ( d.lang = %s OR d.lang = '' )" )
 			. ' GROUP BY p.post_id, m.qi ) r GROUP BY r.post_id'
 			. ' ORDER BY matched DESC, whole DESC, score DESC, r.post_id DESC LIMIT %d';
-		$args    = array_merge( array( self::num( $avg ) ), $boost[1], array_values( $post_types ), array( $limit ) );
+		$args    = array_merge( array( self::num( $avg ) ), $boost[1], array_values( $post_types ), '' === $language ? array() : array( $language ), array( $limit ) );
 
 		$previous = $wpdb->suppress_errors( true );
 		$rows     = $wpdb->get_results( $wpdb->prepare( $sql, ...$args ), ARRAY_A );
