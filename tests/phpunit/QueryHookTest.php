@@ -10,6 +10,7 @@ namespace Performant\SiteSearch\Tests;
 // phpcs:disable WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing
 
 use Performant\SiteSearch\Core\Events;
+use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Jobs\BuildJob;
@@ -584,6 +585,46 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->ours = array();
 		$this->rows( '/?s=sourdough' );
 		$this->assertLessThanOrEqual( 5, count( $this->ours ) );
+	}
+
+	/**
+	 * SPEC §10 v0.2: non-default weights and newer-first still fit the budget, and the posts table is never scanned.
+	 */
+	public function test_query_budget_with_weights() {
+		$this->counts_on();
+		$this->save_weights();
+		$this->rows( '/?s=sourdough' );
+		$this->ours = array();
+		$titles     = $this->rows( '/?s=sourdough' );
+		$this->assertNotEmpty( $titles );
+		$this->assertLessThanOrEqual( 6, count( $this->ours ) );
+		$this->assertStringNotContainsString( 'post_title LIKE', $GLOBALS['wp_query']->request );
+		$this->assertStringNotContainsString( 'post_excerpt LIKE', $GLOBALS['wp_query']->request );
+		$this->assertStringNotContainsString( 'post_content LIKE', $GLOBALS['wp_query']->request );
+	}
+
+	public function test_query_budget_with_weights_and_counts_off() {
+		$this->save_weights();
+		$this->rows( '/?s=sourdough' );
+		$this->ours = array();
+		$this->assertNotEmpty( $this->rows( '/?s=sourdough' ) );
+		$this->assertLessThanOrEqual( 5, count( $this->ours ) );
+	}
+
+	/**
+	 * Saves non-default weights: title 1, content 5, page type weight 2 and recency strong.
+	 */
+	private function save_weights(): void {
+		Settings::update(
+			array(
+				'weights'      => array(
+					'title'   => 1,
+					'content' => 5,
+				),
+				'type_weights' => array( 'page' => 2.0 ),
+				'recency'      => 'strong',
+			)
+		);
 	}
 
 	public function test_language_limits_a_handled_search() {
