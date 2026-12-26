@@ -239,6 +239,16 @@ class RestTest extends WP_UnitTestCase {
 		$this->assertSame( get_the_title( $this->ids[1] ), $data['rows'][0]['title'] );
 	}
 
+	public function test_search_reports_operators() {
+		$this->build_lab();
+		$response = $this->request( 'GET', '/test', array( 'q' => '+sourdough -zzzzqx "sourdough bread"' ) );
+		$this->assertSame( 200, $response->get_status() );
+		$data = $response->get_data();
+		$this->assertSame( array( 'sourdough' ), $data['required'] );
+		$this->assertSame( array( 'zzzzqx' ), $data['excluded'] );
+		$this->assertSame( array( 'sourdough bread' ), $data['phrases'] );
+	}
+
 	public function test_search_without_a_word() {
 		$this->build_lab();
 		$response = $this->request( 'GET', '/test', array( 'q' => '!!!' ) );

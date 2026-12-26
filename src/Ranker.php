@@ -30,9 +30,10 @@ final class Ranker {
 	 * @param int                                          $limit      Most rows to return.
 	 * @param array<string, mixed>|null                    $weights    Weights::get(); null reads it.
 	 * @param string                                       $language   A language code; empty means every post. Posts with no code always qualify.
+	 * @param array<string, mixed>                         $rules      F8: required (query indexes), excluded (term IDs), pairs (hash lists, one per phrase), any (bool).
 	 * @return array<string, mixed>|WP_Error Mode ('all' or 'any') and rows (id, score, matched, whole).
 	 */
-	public static function rank( array $matches, array $post_types, int $n, float $avg, int $limit, ?array $weights = null, string $language = '' ) {
+	public static function rank( array $matches, array $post_types, int $n, float $avg, int $limit, ?array $weights = null, string $language = '', array $rules = array() ) {
 		$none = array(
 			'mode' => 'any',
 			'rows' => array(),
@@ -54,7 +55,7 @@ final class Ranker {
 			. " SELECT p.post_id, m.qi, MAX( m.weight * $part * {$boost[0]} ) AS s, MAX(m.whole) AS w FROM ( $from ) m"
 			. ' JOIN ' . Tables::name( 'postings' ) . " p ON p.term_id = m.term_id AND $f > 0"
 			. ' JOIN ' . Tables::name( 'docs' ) . " d ON d.post_id = p.post_id AND d.post_type IN ( $types )" . ( '' === $language ? '' : " AND ( d.lang = %s OR d.lang = '' )" )
-			. ' GROUP BY p.post_id, m.qi ) r GROUP BY r.post_id'
+			. self::exclusions( $rules ) . ' GROUP BY p.post_id, m.qi ) r GROUP BY r.post_id' . self::required( $rules )
 			. ' ORDER BY matched DESC, whole DESC, score DESC, r.post_id DESC LIMIT %d';
 		$args    = array_merge( array( self::num( $avg ) ), $boost[1], array_values( $post_types ), '' === $language ? array() : array( $language ), array( $limit ) );
 
@@ -65,7 +66,36 @@ final class Ranker {
 		if ( '' !== $error || ! is_array( $rows ) ) {
 			return new WP_Error( 'perfsearch_db', $error );
 		}
-		return self::shape( $rows, count( $matches ) );
+		return self::shape( $rows, count( $matches ), ! empty( $rules['any'] ) );
+	}
+
+	/**
+	 * F8: a WHERE that drops posts holding a left-out term or lacking a phrase's word pairs (values are integers).
+	 *
+	 * @param array<string, mixed> $rules The rules.
+	 */
+	private static function exclusions( array $rules ): string {
+		$sql = '';
+		if ( ! empty( $rules['excluded'] ) ) {
+			$sql .= ' NOT EXISTS ( SELECT 1 FROM ' . Tables::name( 'postings' ) . ' x WHERE x.post_id = p.post_id AND x.term_id IN ( '
+				. implode( ', ', array_map( 'intval', $rules['excluded'] ) ) . ' ) )';
+		}
+		foreach ( (array) ( $rules['pairs'] ?? array() ) as $hashes ) {
+			foreach ( $hashes as $hash ) {
+				$sql .= ( '' === $sql ? '' : ' AND' ) . ' EXISTS ( SELECT 1 FROM ' . Tables::name( 'pairs' ) . ' q WHERE q.post_id = p.post_id AND q.pair = ' . (int) $hash . ' )';
+			}
+		}
+		return '' === $sql ? '' : ' WHERE' . $sql;
+	}
+
+	/**
+	 * F8: a HAVING that keeps posts matching every required and phrase word.
+	 *
+	 * @param array<string, mixed> $rules The rules.
+	 */
+	private static function required( array $rules ): string {
+		$qis = array_values( array_unique( array_map( 'intval', (array) ( $rules['required'] ?? array() ) ) ) );
+		return $qis ? ' HAVING SUM( r.qi IN ( ' . implode( ', ', $qis ) . ' ) ) = ' . count( $qis ) : '';
 	}
 
 	/**
@@ -108,9 +138,10 @@ final class Ranker {
 	 *
 	 * @param array<int, array<string, mixed>> $rows  Database rows, ordered.
 	 * @param int                              $words Query words.
+	 * @param bool                             $any   Whether OR was used: the all-words test is skipped.
 	 * @return array<string, mixed>
 	 */
-	private static function shape( array $rows, int $words ): array {
+	private static function shape( array $rows, int $words, bool $any = false ): array {
 		$out = array();
 		foreach ( $rows as $row ) {
 			$out[] = array(
@@ -120,7 +151,7 @@ final class Ranker {
 				'whole'   => (int) $row['whole'],
 			);
 		}
-		$all = $out && $words === $out[0]['matched'];
+		$all = ! $any && $out && $words === $out[0]['matched'];
 		if ( $all ) {
 			$out = array_values(
 				array_filter(

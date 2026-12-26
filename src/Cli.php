@@ -177,7 +177,7 @@ final class Cli {
 			$out( "Unknown format: $format. Use table, json, csv or ids." );
 			return 2;
 		}
-		if ( ! Tokenizer::words( $text ) ) {
+		if ( ! QueryParser::parse( $text )['words'] ) {
 			$out( 'Type at least one word of two letters or more.' );
 			return 2;
 		}

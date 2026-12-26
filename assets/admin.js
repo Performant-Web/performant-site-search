@@ -171,6 +171,12 @@
 	function drawTest( data, out ) {
 		out.textContent = '';
 		el( 'p', 'Words used: ' + data.words.join( ', ' ), out );
+		el( 'p', 'Required: ' + ( data.required.length ? data.required.join( ', ' ) : 'none' ), out );
+		el( 'p', 'Left out: ' + ( data.excluded.length ? data.excluded.join( ', ' ) : 'none' ), out );
+		el( 'p', 'Phrases: ' + ( data.phrases.length ? data.phrases.join( ', ' ) : 'none' ), out );
+		if ( data.phrases.length ) {
+			el( 'p', 'Phrases are checked by word pairs.', out );
+		}
 		el( 'p', 'Common words dropped: ' + ( data.dropped.length ? data.dropped.join( ', ' ) : 'none' ), out );
 		Object.keys( data.matches ).forEach( function ( word ) {
 			el( 'h4', word, out );
