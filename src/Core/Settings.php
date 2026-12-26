@@ -25,6 +25,15 @@ final class Settings {
 			'post_types'          => null,
 			'log'                 => false,
 			'log_offer_dismissed' => false,
+			'weights'             => array(
+				'title'    => 5,
+				'excerpt'  => 2,
+				'terms'    => 2,
+				'content'  => 1,
+				'comments' => 1,
+			),
+			'type_weights'        => array(),
+			'recency'             => 'off',
 		);
 	}
 

@@ -105,11 +105,12 @@ final class Indexer {
 				global $wpdb;
 				$this->query(
 					$wpdb->prepare(
-						'REPLACE INTO ' . Tables::name( 'docs' ) . ' (post_id, post_type, len, indexed) VALUES (%d, %s, %d, %s)',
+						'REPLACE INTO ' . Tables::name( 'docs' ) . ' (post_id, post_type, len, indexed, posted) VALUES (%d, %s, %d, %s, %s)',
 						$post_id,
 						$post->post_type,
 						$words['len'],
-						gmdate( 'Y-m-d H:i:s' )
+						gmdate( 'Y-m-d H:i:s' ),
+						self::posted( $post )
 					)
 				);
 				$this->query( 'COMMIT' );
@@ -117,6 +118,19 @@ final class Indexer {
 				return $result;
 			}
 		);
+	}
+
+	/**
+	 * The post's date in UTC (Y-m-d), for the newer-first boost.
+	 *
+	 * @param \WP_Post $post The post.
+	 */
+	private static function posted( $post ): string {
+		$date = substr( (string) $post->post_date_gmt, 0, 10 );
+		if ( '' === $date || str_starts_with( $date, '0000' ) ) {
+			$date = (string) get_post_time( 'Y-m-d', true, $post );
+		}
+		return $date;
 	}
 
 	/**

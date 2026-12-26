@@ -171,4 +171,48 @@ class RankerTest extends WP_UnitTestCase {
 		add_filter( 'query', fn( $sql ) => str_starts_with( $sql, 'SELECT r.post_id' ) ? 'SELECT FROM nowhere' : $sql );
 		$this->assertInstanceOf( WP_Error::class, $this->rank( array( $match ) ) );
 	}
+
+	private function pepper(): array {
+		$old   = self::factory()->post->create_and_get( array( 'post_title' => 'Pepper notes', 'post_content' => 'Pepper, salt and oil.', 'post_excerpt' => '', 'post_date' => gmdate( 'Y-m-d H:i:s', time() - 3 * 365 * 86400 ), 'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() - 3 * 365 * 86400 ) ) );
+		$new   = self::factory()->post->create_and_get( array( 'post_title' => 'Pepper notes', 'post_content' => 'Pepper, salt and oil.', 'post_excerpt' => '' ) );
+		$page  = self::factory()->post->create_and_get( array( 'post_title' => 'Pepper notes', 'post_content' => 'Pepper, salt and oil.', 'post_excerpt' => '', 'post_type' => 'page' ) );
+		$index = new Indexer( 0, Extractor::skip_terms() );
+		foreach ( array( $old, $new, $page ) as $post ) {
+			$index->index( $post );
+		}
+		return array( $old->ID, $new->ID, $page->ID );
+	}
+
+
+	public function test_type_weight_and_recency() {
+		list( $v11, $v12, $v13 ) = $this->pepper();
+
+		list( $n, $avg ) = $this->stats();
+
+		$m = $this->match( 'pepper' );
+
+		$rank = function ( array $changes ) use ( $m, $n, $avg ) {
+			$w = array_merge( \Performant\SiteSearch\Weights::get(), $changes );
+			return Ranker::rank( array( $m ), array( 'post', 'page' ), $n, $avg, 500, $w );
+		};
+		$this->assertSame( array( $v13, $v12, $v11 ), $this->ids( $rank( array() ) ) );
+		$this->assertSame( array( $v12, $v11, $v13 ), $this->ids( $rank( array( 'type_weights' => array( 'post' => 2.0 ) ) ) ) );
+		$strong = $rank( array( 'recency' => 'strong' ) );
+		$this->assertSame( array( $v13, $v12, $v11 ), $this->ids( $strong ) );
+		$scores = array_column( $strong['rows'], 'score', 'id' );
+		$this->assertGreaterThan( $scores[ $v11 ], $scores[ $v12 ] );
+	}
+
+	public function test_field_weights() {
+		$a = $this->index( 'Leeks', 'soup' );
+		$b = $this->index( 'Soup', 'leeks leeks leeks' );
+		$m = $this->match( 'leeks' );
+
+		list( $n, $avg ) = $this->stats();
+
+		$w = \Performant\SiteSearch\Weights::get();
+		$this->assertSame( $a, $this->ids( Ranker::rank( array( $m ), array( 'post' ), $n, $avg, 500, $w ) )[0] );
+		$w['weights']['title'] = 0;
+		$this->assertSame( array( $b ), $this->ids( Ranker::rank( array( $m ), array( 'post' ), $n, $avg, 500, $w ) ) );
+	}
 }
