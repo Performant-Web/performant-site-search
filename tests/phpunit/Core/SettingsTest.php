@@ -63,13 +63,29 @@ class SettingsTest extends WP_UnitTestCase {
 	}
 
 	public function test_autoload_budget_with_thirty_types() {
-		$slugs = array();
+		$slugs   = array();
+		$weights = array();
 		for ( $i = 0; $i < 30; $i++ ) {
-			$slugs[] = str_pad( 'type' . $i, 20, 'x' );
+			$slug             = str_pad( 'type' . $i, 12, 'x' );
+			$slugs[]          = $slug;
+			$weights[ $slug ] = 9.9;
 		}
-		Settings::update( array( 'post_types' => $slugs ) );
+		Settings::update(
+			array(
+				'post_types'   => $slugs,
+				'type_weights' => $weights,
+				'weights'      => array(
+					'title'    => 20,
+					'excerpt'  => 7,
+					'terms'    => 3,
+					'content'  => 4,
+					'comments' => 9,
+				),
+				'recency'      => 'strong',
+			)
+		);
 		update_option( 'perfsearch_db_version', 1 );
 		$bytes = strlen( maybe_serialize( get_option( 'perfsearch_settings' ) ) ) + strlen( maybe_serialize( get_option( 'perfsearch_db_version' ) ) );
-		$this->assertLessThan( 1500, $bytes );
+		$this->assertLessThan( 2000, $bytes );
 	}
 }

@@ -84,6 +84,13 @@ final class Rest {
 			)
 		);
 		Routes::route(
+			'/ranking',
+			array(
+				'methods'  => WP_REST_Server::CREATABLE,
+				'callback' => array( self::class, 'ranking' ),
+			)
+		);
+		Routes::route(
 			'/log/clear',
 			array(
 				'methods'  => WP_REST_Server::CREATABLE,
@@ -202,6 +209,49 @@ final class Rest {
 			return $result;
 		}
 		return new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * POST /ranking: saves the given ranking weights (SPEC F9).
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function ranking( WP_REST_Request $request ) {
+		$input = array();
+		foreach ( array( 'weights', 'type_weights', 'recency' ) as $key ) {
+			if ( null !== $request->get_param( $key ) ) {
+				$input[ $key ] = $request->get_param( $key );
+			}
+		}
+		$result = self::save_ranking( $input );
+		return is_wp_error( $result ) ? $result : new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * Saves ranking weights: what is given replaces what is stored. Changes no index table and starts no build.
+	 *
+	 * @param array<string, mixed> $input Any of weights (merged over the stored ones), type_weights, recency.
+	 * @return array<string, mixed>|WP_Error The saved weights, type_weights and recency.
+	 */
+	public static function save_ranking( array $input ) {
+		$current = Weights::get();
+		if ( isset( $input['weights'] ) && is_array( $input['weights'] ) ) {
+			$input['weights'] = array_merge( $current['weights'], $input['weights'] );
+		}
+		$clean = Weights::validate( array_merge( $current, $input ) );
+		if ( is_wp_error( $clean ) ) {
+			return $clean;
+		}
+		Settings::update( $clean );
+		return Weights::get();
+	}
+
+	/**
+	 * Puts the ranking weights back to their defaults by removing them from the stored settings.
+	 */
+	public static function reset_ranking(): void {
+		Settings::remove( array( 'weights', 'type_weights', 'recency' ) );
 	}
 
 	/**
