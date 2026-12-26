@@ -58,12 +58,14 @@ namespace Performant\SiteSearch\Lab {
 		/** Registers the hooks and reads the clock offset once. */
 		public static function boot(): void {
 			add_action( 'init', array( self::class, 'register_post_types' ) );
+			self::register_shortcodes();
 			add_filter( 'query', array( self::class, 'filter_query' ), 0 );
 			self::load_offset();
 		}
 
 		/** The lab's two post types (SPEC §12). */
 		public static function register_post_types(): void {
+			self::register_forum_types();
 			register_post_type( 'lab_recipe', array( 'public' => true, 'label' => 'Lab recipes' ) );
 			register_post_type(
 				'lab_note',
@@ -72,6 +74,39 @@ namespace Performant\SiteSearch\Lab {
 					'exclude_from_search' => true,
 					'label'               => 'Lab notes',
 				)
+			);
+		}
+
+		/** The v0.2 lab's post types, as the F18 filters (not WordPress's flags) are to decide. */
+		public static function register_forum_types(): void {
+			foreach ( array( 'lab_forum', 'lab_topic', 'lab_reply' ) as $type ) {
+				register_post_type(
+					$type,
+					array(
+						'public'       => true,
+						'hierarchical' => 'lab_forum' === $type,
+						'label'        => $type,
+					)
+				);
+			}
+		}
+
+		/** The v0.2 lab's shortcodes. */
+		public static function register_shortcodes(): void {
+			add_shortcode( 'perf_lab_note', static fn() => 'Saffron note' );
+			add_shortcode( 'perf_lab_members', static fn() => is_user_logged_in() ? 'Garnet' : '' );
+			add_shortcode(
+				'perf_lab_http',
+				static function () {
+					wp_remote_get( 'https://example.org/' );
+					return 'Http note';
+				}
+			);
+			add_shortcode(
+				'perf_lab_boom',
+				static function () {
+					throw new \RuntimeException( 'perf_lab_boom' );
+				}
 			);
 		}
 
@@ -239,6 +274,32 @@ namespace Performant\SiteSearch\Lab {
 		public function clock( array $args ): void {
 			Lab::set( 'clock', $this->number( $args[0] ) );
 			\WP_CLI::success( 'Clock moved ' . $args[0] . ' seconds.' );
+		}
+
+		/**
+		 * Sets a post's date (post_date and post_date_gmt).
+		 *
+		 * @param array<int, string> $args Post ID, then a date as Y-m-d.
+		 */
+		public function date( array $args ): void {
+			$day  = $args[1] ?? '';
+			$time = ctype_digit( $args[0] ?? '' ) && 1 === preg_match( '/^\d{4}-\d{2}-\d{2}$/', $day ) ? strtotime( $day . ' 12:00:00 UTC' ) : false;
+			if ( false === $time ) {
+				\WP_CLI::error( 'Expected a post ID and a date as Y-m-d.' );
+			}
+			$gmt    = gmdate( 'Y-m-d', $time ) . ' 12:00:00';
+			$result = wp_update_post(
+				array(
+					'ID'            => (int) $args[0],
+					'post_date'     => get_date_from_gmt( $gmt ),
+					'post_date_gmt' => $gmt,
+				),
+				true
+			);
+			if ( is_wp_error( $result ) || 0 === $result ) {
+				\WP_CLI::error( 'Could not date that post.' );
+			}
+			\WP_CLI::success( 'Dated post ' . $args[0] . ' ' . $args[1] . '.' );
 		}
 
 		/** Clears every switch. */

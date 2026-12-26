@@ -24,3 +24,9 @@ export function searchFixture(): Record< number, number > {
 	const out = testsCli( 'wp eval-file wp-content/plugins/performant-site-search/tests/fixtures/search/create.php' );
 	return JSON.parse( out.trim().split( '\n' ).pop() ?? '{}' );
 }
+
+/** Creates the v0.2 search fixture; row number (1 to 14, V1 to V14) → post ID. */
+export function searchFixtureV2(): Record< number, number > {
+	const out = testsCli( 'wp eval-file wp-content/plugins/performant-site-search/tests/fixtures/search-v2/create.php' );
+	return JSON.parse( out.trim().split( '\n' ).pop() ?? '{}' );
+}

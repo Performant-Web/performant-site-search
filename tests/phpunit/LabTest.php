@@ -16,6 +16,7 @@ use WP_UnitTestCase;
 
 require_once dirname( __DIR__ ) . '/e2e/fixtures/search-lab.php';
 require_once dirname( __DIR__ ) . '/fixtures/search/create.php';
+require_once dirname( __DIR__ ) . '/fixtures/search-v2/create.php';
 
 /**
  * Tests for the lab and the fixture.
@@ -128,5 +129,62 @@ class LabTest extends WP_UnitTestCase {
 		$sql = 'SELECT * FROM ' . Tables::name( 'postings' ) . ' WHERE 1 = 1';
 		$this->assertSame( $sql, Lab::filter_query( $sql ) );
 		$this->assertFalse( get_option( Lab::OPTION ) );
+	}
+
+	public function test_v2_fixture_creates_the_14_rows() {
+		Lab::register_forum_types();
+		$ids = perfsearch_lab_create_fixture_v2();
+		$this->assertSame( range( 1, 14 ), array_keys( $ids ) );
+		$sorted = $ids;
+		sort( $sorted );
+		$this->assertSame( array_values( $ids ), $sorted );
+
+		$all = get_posts(
+			array(
+				'post_type'        => 'any',
+				'post_status'      => array_values( get_post_stati() ),
+				'numberposts'      => -1,
+				'fields'           => 'ids',
+				'suppress_filters' => true,
+			)
+		);
+		$this->assertCount( 14, $all );
+		$this->assertSame( 'page', get_post_type( $ids[13] ) );
+		$this->assertSame( '1', get_post_meta( $ids[10], 'lab_members_only', true ) );
+
+		$approved = get_comments( array( 'post_id' => $ids[7], 'status' => 'approve', 'type' => 'comment' ) );
+		$this->assertCount( 1, $approved );
+		$this->assertSame( 'Delicious with saffron', $approved[0]->comment_content );
+		global $wpdb;
+		$this->assertSame( '5', $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->comments} WHERE comment_post_ID = %d", $ids[7] ) ) );
+
+		$expected = gmdate( 'Y-m-d', strtotime( '-3 years' ) );
+		$this->assertSame( $expected, substr( get_post( $ids[11] )->post_date_gmt, 0, 10 ) );
+		$this->assertSame( gmdate( 'Y-m-d' ), substr( get_post( $ids[12] )->post_date_gmt, 0, 10 ) );
+		$this->assertSame( gmdate( 'Y-m-d' ), substr( get_post( $ids[13] )->post_date_gmt, 0, 10 ) );
+		foreach ( $ids as $row => $id ) {
+			$this->assertStringEndsWith( 'More on the blog.', get_post( $id )->post_content, "row $row" );
+		}
+	}
+
+	public function test_v2_shortcodes_and_types() {
+		Lab::register_shortcodes();
+		Lab::register_forum_types();
+		wp_set_current_user( 0 );
+		$this->assertSame( 'Saffron note', do_shortcode( '[perf_lab_note]' ) );
+		$this->assertSame( '', do_shortcode( '[perf_lab_members]x[/perf_lab_members]' ) );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertSame( 'Garnet', do_shortcode( '[perf_lab_members]x[/perf_lab_members]' ) );
+		$this->expectException( \RuntimeException::class );
+		do_shortcode( '[perf_lab_boom]' );
+	}
+
+	public function test_v2_forum_types_are_registered() {
+		Lab::register_forum_types();
+		foreach ( array( 'lab_forum', 'lab_topic', 'lab_reply' ) as $type ) {
+			$this->assertTrue( post_type_exists( $type ), $type );
+		}
+		$this->assertTrue( is_post_type_hierarchical( 'lab_forum' ) );
+		$this->assertFalse( is_post_type_hierarchical( 'lab_topic' ) );
 	}
 }
