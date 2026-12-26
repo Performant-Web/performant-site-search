@@ -45,7 +45,7 @@ class SearcherOperatorsTest extends WP_UnitTestCase {
 		$this->ids = perfsearch_lab_create_fixture_v2();
 		global $wpdb;
 		$indexer = new Indexer( 0, Extractor::skip_terms() );
-		foreach ( array( 1, 2, 3, 4, 5, 6, 7 ) as $row ) {
+		foreach ( array( 1, 2, 3, 4, 5, 6, 7, 9 ) as $row ) {
 			$indexer->index( get_post( $this->ids[ $row ] ) );
 		}
 		$this->state = array(
@@ -101,5 +101,11 @@ class SearcherOperatorsTest extends WP_UnitTestCase {
 
 	public function test_phrase_with_unknown_word_finds_nothing() {
 		$this->assertSame( array(), $this->rows( '"red zzzzqx"' ) );
+	}
+
+	public function test_japanese_pairs_find_v9() {
+		$this->assertSame( array( 9 ), $this->rows( '日本語' ) );
+		$this->assertSame( array( 9 ), $this->rows( 'パン' ) );
+		$this->assertSame( array(), $this->rows( '語日' ) );
 	}
 }

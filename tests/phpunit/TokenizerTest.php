@@ -15,8 +15,8 @@ use WP_UnitTestCase;
  */
 class TokenizerTest extends WP_UnitTestCase {
 
-	public function test_version_is_one() {
-		$this->assertSame( 1, Tokenizer::VERSION );
+	public function test_version_is_two() {
+		$this->assertSame( 2, Tokenizer::VERSION );
 	}
 
 	public function test_spec_example_gives_the_listed_words_in_order() {
@@ -34,6 +34,12 @@ class TokenizerTest extends WP_UnitTestCase {
 	public function test_curly_and_modifier_apostrophes_are_removed() {
 		$this->assertSame( array( 'obrien' ), Tokenizer::words( "O\u{2019}Brien" ) );
 		$this->assertSame( array( 'obrien' ), Tokenizer::words( "O\u{02BC}brien" ) );
+	}
+
+	public function test_cjk_and_thai_runs_become_overlapping_pairs() {
+		$this->assertSame( array( '日本', '本語', 'の', 'パン' ), Tokenizer::words( '日本語のパン' ) );
+		$this->assertSame( array( 'cafe', '日本' ), Tokenizer::words( 'Café-日本' ) );
+		$this->assertSame( array( 'กา', 'าแ', 'แฟ' ), Tokenizer::words( 'กาแฟ' ) );
 	}
 
 	public function test_cyrillic_words_are_kept() {
