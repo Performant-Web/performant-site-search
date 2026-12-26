@@ -79,9 +79,14 @@ final class Indexer {
 	 */
 	public function index( WP_Post $post ) {
 		$post_id = (int) $post->ID;
-		$words   = $this->count_words( Extractor::fields( $post, $this->skip_terms ) );
+		$fields  = array();
+		foreach ( Extractor::fields( $post, $this->skip_terms ) as $key => $text ) {
+			$fields[ $key ] = Tokenizer::words( $text );
+		}
+		$words = $this->count_words( $fields );
+		$pairs = Pairs::for_fields( $fields, array_keys( $words['tf'] ) );
 		return $this->guarded(
-			function () use ( $post, $post_id, $words ) {
+			function () use ( $post, $post_id, $words, $pairs ) {
 				$result = array(
 					'indexed'    => false,
 					'terms_full' => false,
@@ -101,6 +106,7 @@ final class Indexer {
 					}
 				}
 				$this->insert_postings( $rows );
+				Pairs::replace( $post_id, $pairs );
 				$this->bump( $term_ids, 1 );
 				global $wpdb;
 				$this->query(
@@ -146,6 +152,7 @@ final class Indexer {
 				global $wpdb;
 				$this->query( 'START TRANSACTION' );
 				$this->drop_postings( $post_id );
+				Pairs::remove( $post_id );
 				$this->query( $wpdb->prepare( 'DELETE FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = %d', $post_id ) );
 				$this->query( 'COMMIT' );
 				return true;
@@ -212,14 +219,14 @@ final class Indexer {
 	/**
 	 * Words of the four fields: the first 3,000 different ones with their counts, and the post's length.
 	 *
-	 * @param array<string,string> $fields From Extractor::fields().
+	 * @param array<string,string[]> $fields Words of each field, from Tokenizer::words().
 	 * @return array{tf:array<string|int,int[]>,len:int}
 	 */
 	private function count_words( array $fields ): array {
 		$tf  = array();
 		$len = 0;
 		foreach ( Extractor::FIELD_KEYS as $slot => $key ) {
-			foreach ( Tokenizer::words( $fields[ $key ] ) as $word ) {
+			foreach ( $fields[ $key ] as $word ) {
 				if ( ! isset( $tf[ $word ] ) ) {
 					if ( count( $tf ) >= self::MAX_WORDS ) {
 						continue;
