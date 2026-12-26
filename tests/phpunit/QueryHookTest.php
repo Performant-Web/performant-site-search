@@ -302,6 +302,26 @@ class QueryHookTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_failure_with_pairs_dropped_stops_the_index() {
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'pairs' ) );
+		$this->break_ranking();
+		$this->assertSame( array( 1, 3 ), $this->sorted( $this->rows( '/?s=sourdough' ) ) );
+		$state = State::get();
+		$this->assertSame( 'stopped', $state['index'] );
+		$this->assertSame( 'table_missing', $state['stopped_by'] );
+	}
+
+	public function test_failure_with_rules_dropped_leaves_the_index_ready() {
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'rules' ) );
+		$this->break_ranking();
+		$this->assertSame( array( 1, 3 ), $this->sorted( $this->rows( '/?s=sourdough' ) ) );
+		$state = State::get();
+		$this->assertSame( 'ready', $state['index'] );
+		$this->assertSame( 1, $state['search_failures'] );
+	}
+
 	public function test_repeated_failures_stop_at_five() {
 		$logged = count( Events::recent( 100, 'failure' ) );
 		$this->break_ranking();

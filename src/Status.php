@@ -102,6 +102,7 @@ final class Status {
 			'Cap, log texts a day' => (string) (int) apply_filters( 'perfsearch_log_daily_cap', 500 ),
 			'Dictionary full'      => $state['terms_full'] ? 'yes' : 'no',
 			'Counts table missing' => $state['log_missing'] ? 'yes' : 'no',
+			'Rules table missing'  => $state['rules_missing'] ? 'yes' : 'no',
 			'Failed searches'      => (string) (int) $state['search_failures'],
 			'Last error'           => self::last_error( $state ),
 			'Stored types'         => implode( ', ', array_map( 'strval', (array) $state['types'] ) ),
@@ -217,6 +218,9 @@ final class Status {
 		$rows = array();
 		if ( ! empty( $state['log_missing'] ) ) {
 			$rows[] = self::line( 'amber', 'log_missing', __( 'The search counts table was missing, so counting paused. It has been created again; earlier counts are lost. Search was not affected.', 'performant-site-search' ) );
+		}
+		if ( ! empty( $state['rules_missing'] ) ) {
+			$rows[] = self::line( 'amber', 'rules_missing', __( 'The synonyms and redirects table was missing, so they paused. It has been created again; the earlier ones are lost. Search was not affected.', 'performant-site-search' ) );
 		}
 		if ( ! empty( $state['terms_full'] ) ) {
 			$cap = (int) apply_filters( 'perfsearch_max_terms', 500000 );

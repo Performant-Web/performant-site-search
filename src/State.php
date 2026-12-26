@@ -40,6 +40,7 @@ final class State {
 			'search_failures'    => 0,
 			'terms_full'         => false,
 			'log_missing'        => false,
+			'rules_missing'      => false,
 			'types'              => array(),
 			'skip_terms'         => array(),
 			'tokenizer'          => 0,

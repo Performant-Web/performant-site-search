@@ -245,4 +245,31 @@ class CleanupJobTest extends WP_UnitTestCase {
 		$this->assertTrue( $state['log_missing'] );
 		$this->assertSame( 'ready', $state['index'] );
 	}
+
+	public function test_a_dropped_pairs_table_stops_the_index() {
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'pairs' ) );
+		$this->run_job();
+		$state = State::get();
+		$this->assertSame( 'stopped', $state['index'] );
+		$this->assertSame( 'table_missing', $state['stopped_by'] );
+	}
+
+	public function test_a_dropped_rules_table_sets_rules_missing_and_goes_on() {
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'rules' ) );
+		$wpdb->insert(
+			Tables::name( 'terms' ),
+			array(
+				'term'      => 'abc',
+				'len'       => 3,
+				'doc_count' => 0,
+			)
+		);
+		$this->run_job();
+		$state = State::get();
+		$this->assertSame( 0, $this->rows( 'terms' ) );
+		$this->assertTrue( $state['rules_missing'] );
+		$this->assertSame( 'ready', $state['index'] );
+	}
 }

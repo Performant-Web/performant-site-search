@@ -35,7 +35,7 @@ class TablesTest extends WP_UnitTestCase {
 		return $wpdb->get_row( 'SHOW CREATE TABLE `' . Tables::name( $short ) . '`', ARRAY_N )[1];
 	}
 
-	public function test_ensure_creates_all_six_then_nothing() {
+	public function test_ensure_creates_all_eight_then_nothing() {
 		$this->assertSame( Tables::ALL, Tables::ensure() );
 		$this->assertSame( array(), Tables::missing() );
 		$this->assertSame( array(), Tables::ensure() );
@@ -64,6 +64,49 @@ class TablesTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'PRIMARY KEY (`kind`,`object_id`)', $queue );
 		$this->assertStringContainsString( 'KEY `queued` (`queued`)', $queue );
 		$this->assertStringContainsString( 'PRIMARY KEY (`day`,`query_hash`)', $this->create_sql( 'log' ) );
+	}
+
+	public function test_schema_two_columns_and_new_tables() {
+		global $wpdb;
+		Tables::ensure();
+		$this->assertCount( 8, Tables::ALL );
+		$cols = static function ( string $short ) use ( $wpdb ) {
+			return array_column( $wpdb->get_results( 'DESCRIBE `' . Tables::name( $short ) . '`', ARRAY_A ), null, 'Field' );
+		};
+		$docs = $cols( 'docs' );
+		$this->assertSame( 'date', $docs['posted']['Type'] );
+		$this->assertSame( '1970-01-01', $docs['posted']['Default'] );
+		$this->assertSame( 'NO', $docs['posted']['Null'] );
+		$this->assertSame( '', $docs['lang']['Default'] );
+		$this->assertSame( 'varchar(20)', $docs['lang']['Type'] );
+		$comments = $cols( 'postings' )['tf_comments'];
+		$this->assertStringStartsWith( 'tinyint', $comments['Type'] );
+		$this->assertSame( '0', $comments['Default'] );
+		$pairs = $this->create_sql( 'pairs' );
+		$this->assertStringContainsString( 'PRIMARY KEY (`pair`,`post_id`)', $pairs );
+		$this->assertStringContainsString( 'KEY `post_id` (`post_id`)', $pairs );
+		$rules = $this->create_sql( 'rules' );
+		$this->assertStringContainsString( 'PRIMARY KEY (`kind`,`rule_key`)', $rules );
+		$this->assertMatchesRegularExpression( '/`rule_key` varchar\(100\).*COLLATE utf8mb4_bin NOT NULL/', $rules );
+		$this->assertStringContainsString( '`rule_value` varchar(2048)', $rules );
+	}
+
+	public function test_missing_names_dropped_pairs_and_rules() {
+		global $wpdb;
+		Tables::ensure();
+		$wpdb->query( 'DROP TABLE `' . Tables::name( 'pairs' ) . '`' );
+		$wpdb->query( 'DROP TABLE `' . Tables::name( 'rules' ) . '`' );
+		$this->assertSame( array( 'pairs', 'rules' ), Tables::missing() );
+	}
+
+	public function test_empty_index_empties_pairs_and_keeps_rules() {
+		global $wpdb;
+		Tables::ensure();
+		$wpdb->insert( Tables::name( 'pairs' ), array( 'pair' => 1, 'post_id' => 1 ) );
+		$wpdb->insert( Tables::name( 'rules' ), array( 'kind' => 1, 'rule_key' => 'a', 'rule_value' => 'b' ) );
+		$this->assertTrue( Tables::empty_index() );
+		$this->assertSame( '0', (string) $wpdb->get_var( 'SELECT COUNT(*) FROM `' . Tables::name( 'pairs' ) . '`' ) );
+		$this->assertSame( '1', (string) $wpdb->get_var( 'SELECT COUNT(*) FROM `' . Tables::name( 'rules' ) . '`' ) );
 	}
 
 	public function test_terms_are_case_sensitive() {

@@ -403,7 +403,7 @@ final class BuildJob {
 	private static function fail( array $state, string $build_id, WP_Error $error, array $stats ): string {
 		$message = $error->get_error_message();
 		$gone    = Tables::missing();
-		$gone    = is_array( $gone ) ? array_values( array_diff( $gone, array( 'log' ) ) ) : array();
+		$gone    = is_array( $gone ) ? array_values( array_diff( $gone, Tables::OPTIONAL ) ) : array();
 		Events::failure(
 			'build',
 			$message,
