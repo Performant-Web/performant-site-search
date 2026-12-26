@@ -59,7 +59,30 @@ final class Settings {
 		if ( self::get() === $new && false !== get_option( self::OPTION, false ) ) {
 			return true;
 		}
-		return update_option( self::OPTION, $new, true );
+		// Only what differs from the default is stored, so the autoloaded value stays small (SPEC §10).
+		$defaults = self::defaults();
+		$stored   = array_filter(
+			$new,
+			static function ( $value, $key ) use ( $defaults ) {
+				return $value !== $defaults[ $key ];
+			},
+			ARRAY_FILTER_USE_BOTH
+		);
+		return update_option( self::OPTION, $stored, true );
+	}
+
+	/**
+	 * Removes keys from the stored option, so their defaults apply and the autoloaded value stays small.
+	 *
+	 * @param string[] $keys Setting names.
+	 */
+	public static function remove( array $keys ): bool {
+		$stored = get_option( self::OPTION, array() );
+		if ( ! is_array( $stored ) ) {
+			return true;
+		}
+		$new = array_diff_key( $stored, array_flip( $keys ) );
+		return $new === $stored ? true : update_option( self::OPTION, $new, true );
 	}
 
 	/**

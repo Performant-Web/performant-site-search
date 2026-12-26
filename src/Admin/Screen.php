@@ -53,6 +53,7 @@ final class Screen {
 	public static function register(): void {
 		add_action( 'admin_menu', array( self::class, 'menu' ) );
 		add_action( 'admin_post_perfsearch_settings', array( self::class, 'save' ) );
+		add_action( 'admin_post_perfsearch_ranking', array( self::class, 'save_ranking' ) );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
 	}
 
@@ -122,7 +123,7 @@ final class Screen {
 	public static function current_tab(): string {
 		// A read-only choice among three fixed values, so no nonce applies.
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
-		return in_array( $tab, array( 'searches', 'settings' ), true ) ? $tab : 'overview';
+		return in_array( $tab, array( 'searches', 'settings', 'ranking' ), true ) ? $tab : 'overview';
 	}
 
 	/**
@@ -163,6 +164,7 @@ final class Screen {
 				'overview' => __( 'Overview', 'performant-site-search' ),
 				'searches' => __( 'Searches', 'performant-site-search' ),
 				'settings' => __( 'Settings', 'performant-site-search' ),
+				'ranking'  => __( 'Ranking', 'performant-site-search' ),
 			),
 			$tab
 		);
@@ -170,6 +172,8 @@ final class Screen {
 			self::overview( $sizes );
 		} elseif ( 'settings' === $tab ) {
 			SettingsTab::render( self::take_result() );
+		} elseif ( 'ranking' === $tab ) {
+			RankingTab::render( self::take_result() );
 		} else {
 			SearchesTab::render();
 		}
@@ -213,6 +217,48 @@ final class Screen {
 		self::process( $post );
 		wp_safe_redirect( self::url( $tab ) );
 		exit;
+	}
+
+	/**
+	 * The Ranking tab's form post: saves or resets the weights, and goes back to the tab (SPEC §8 F9).
+	 */
+	public static function save_ranking(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification -- process_ranking() checks the nonce first thing.
+		self::process_ranking( wp_unslash( $_POST ) );
+		wp_safe_redirect( self::url( 'ranking' ) );
+		exit;
+	}
+
+	/**
+	 * Checks the capability and nonce, saves or resets, and keeps the result for the next draw of the tab.
+	 *
+	 * @param array<string, mixed> $post The unslashed post.
+	 */
+	public static function process_ranking( array $post ): void {
+		if ( ! current_user_can( CoreRest::capability() ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'performant-site-search' ), '', array( 'response' => 403 ) );
+		}
+		check_admin_referer( 'perfsearch_ranking' );
+		$result = array( 'saved' => true );
+		if ( isset( $post['reset'] ) ) {
+			Rest::reset_ranking();
+		} else {
+			$input = array(
+				'weights'      => (array) ( $post['weights'] ?? array() ),
+				'type_weights' => (array) ( $post['type_weights'] ?? array() ),
+				'recency'      => $post['recency'] ?? 'off',
+			);
+			$saved = Rest::save_ranking( $input );
+			if ( is_wp_error( $saved ) ) {
+				$data   = (array) $saved->get_error_data();
+				$result = array(
+					'code'   => $saved->get_error_code(),
+					'field'  => $data['field'] ?? '',
+					'posted' => $input,
+				);
+			}
+		}
+		set_transient( 'perfsearch_form_' . get_current_user_id(), $result, 300 );
 	}
 
 	/**

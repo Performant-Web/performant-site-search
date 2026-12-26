@@ -218,7 +218,7 @@ class ScreenTest extends WP_UnitTestCase {
 	}
 
 	public function test_every_tab_has_the_diagnostics_textarea_within_the_budget() {
-		foreach ( array( 'overview', 'searches', 'settings' ) as $tab ) {
+		foreach ( array( 'overview', 'searches', 'settings', 'ranking' ) as $tab ) {
 			$_GET['tab'] = $tab;
 			$count       = 0;
 			remove_all_filters( 'query' );

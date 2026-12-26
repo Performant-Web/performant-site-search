@@ -104,6 +104,7 @@ class RestTest extends WP_UnitTestCase {
 			array( 'POST', '/build', array() ),
 			array( 'POST', '/settings', array() ),
 			array( 'POST', '/log/clear', array() ),
+			array( 'POST', '/ranking', array() ),
 		);
 		$admin  = get_current_user_id();
 		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
@@ -283,5 +284,54 @@ class RestTest extends WP_UnitTestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( array( 'cleared' => true ), $response->get_data() );
 		$this->assertSame( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'log' ) ) );
+	}
+
+	private function post_ranking( array $body ): WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/performant-search/v1/ranking' );
+		$request->set_body_params( $body );
+		return rest_do_request( $request );
+	}
+
+	public function test_ranking_refusals() {
+		$this->build_lab();
+		$cases = array(
+			array( array( 'weights' => array( 'title' => 0, 'excerpt' => 0, 'terms' => 0, 'content' => 0, 'comments' => 0 ) ), 'perfsearch_no_weight' ), // phpcs:ignore WordPress.Arrays
+			array( array( 'weights' => array( 'title' => 21 ) ), 'perfsearch_bad_weight' ),
+			array( array( 'type_weights' => array( 'post' => 11 ) ), 'perfsearch_bad_weight' ),
+			array( array( 'type_weights' => array( 'nope' => 2 ) ), 'perfsearch_bad_type' ),
+		);
+		foreach ( $cases as $case ) {
+			$response = $this->post_ranking( $case[0] );
+			$this->assertSame( 400, $response->get_status(), $case[1] );
+			$this->assertSame( $case[1], $response->get_data()['code'] );
+		}
+		$this->assertArrayNotHasKey( 'weights', (array) get_option( 'perfsearch_settings', array() ) );
+	}
+
+	public function test_ranking_saves_without_touching_the_index() {
+		$this->build_lab();
+		global $wpdb;
+		$count    = static function () use ( $wpdb ) {
+			return array(
+				$wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) ),
+				$wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'postings' ) ),
+			);
+		};
+		$before   = $count();
+		$response = $this->post_ranking(
+			array(
+				'weights'      => array( 'title' => 1, 'content' => 5 ), // phpcs:ignore WordPress.Arrays
+				'type_weights' => array( 'post' => 2.5, 'page' => 1 ), // phpcs:ignore WordPress.Arrays
+				'recency'      => 'mild',
+			)
+		);
+		$this->assertSame( 200, $response->get_status() );
+		$data = $response->get_data();
+		$this->assertSame( 1, $data['weights']['title'] );
+		$this->assertSame( 2, $data['weights']['excerpt'] );
+		$this->assertSame( array( 'post' => 2.5 ), $data['type_weights'] );
+		$this->assertSame( 'mild', $data['recency'] );
+		$this->assertSame( $before, $count() );
+		$this->assertSame( 'ready', State::get()['index'] );
 	}
 }
