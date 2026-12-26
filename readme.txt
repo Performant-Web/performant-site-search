@@ -119,6 +119,7 @@ The index holds words from published posts that any visitor can already read, in
 
 = 0.1.0 =
 * In development.
+* An edited or deleted comment is searched as it now reads: its post is indexed again (SPEC §8 F10).
 * Phrases in quotes, +word, -word and OR now work in the search and in "Test a search".
 * Updating from the first version adds the new index columns and tables, then rebuilds the index; until it ends WordPress's own search answers. Uninstall keeps the search counts and rules only when asked (SPEC §14).
 * Multisite: a new site gets its own tables and index, a deleted site loses them, and a site that existed before network activation is set up on first use (SPEC §11).

@@ -340,4 +340,32 @@ class WatcherTest extends WP_UnitTestCase {
 		$this->shutdown();
 		$this->assertSame( array(), $this->sql );
 	}
+
+	public function test_comment_edit_reindexes_the_post_without_a_warning() {
+		update_option( 'perfsearch_settings', array( 'comments' => true ) );
+		$id = $this->comment( $this->ids[6], 'Marvelous quokka' );
+		Queue::clear();
+		Watcher::reset();
+		// A PHP warning raised by the update fails this test: WP_UnitTestCase turns it into an error.
+		wp_update_comment( array( 'comment_ID' => $id, 'comment_content' => 'Shy pangolin' ) );
+		$this->shutdown();
+		$this->assertContains( $this->ids[6], $this->queued() );
+		IndexJob::run( microtime( true ) + 20 );
+		$this->assertSame( 1, $this->found( 'pangolin' ) );
+		$this->assertSame( 0, $this->found( 'quokka' ) );
+	}
+
+	public function test_deleted_comment_leaves_the_index() {
+		update_option( 'perfsearch_settings', array( 'comments' => true ) );
+		$id = $this->comment( $this->ids[6], 'Brave narwhal' );
+		$this->shutdown();
+		IndexJob::run( microtime( true ) + 20 );
+		$this->assertSame( 1, $this->found( 'narwhal' ) );
+		Queue::clear();
+		Watcher::reset();
+		wp_delete_comment( $id, true );
+		$this->shutdown();
+		IndexJob::run( microtime( true ) + 20 );
+		$this->assertSame( 0, $this->found( 'narwhal' ) );
+	}
 }
