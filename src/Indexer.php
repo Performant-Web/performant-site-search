@@ -105,12 +105,13 @@ final class Indexer {
 				global $wpdb;
 				$this->query(
 					$wpdb->prepare(
-						'REPLACE INTO ' . Tables::name( 'docs' ) . ' (post_id, post_type, len, indexed, posted) VALUES (%d, %s, %d, %s, %s)',
+						'REPLACE INTO ' . Tables::name( 'docs' ) . ' (post_id, post_type, len, indexed, posted, lang) VALUES (%d, %s, %d, %s, %s, %s)',
 						$post_id,
 						$post->post_type,
 						$words['len'],
 						gmdate( 'Y-m-d H:i:s' ),
-						self::posted( $post )
+						self::posted( $post ),
+						Languages::for_post( $post )
 					)
 				);
 				$this->query( 'COMMIT' );

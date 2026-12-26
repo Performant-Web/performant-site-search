@@ -578,4 +578,26 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->rows( '/?s=sourdough' );
 		$this->assertLessThanOrEqual( 5, count( $this->ours ) );
 	}
+
+	public function test_language_limits_a_handled_search() {
+		$lang    = fn( $l, $post ) => $this->ids[8] === $post->ID ? 'fr' : ( $this->ids[3] === $post->ID ? 'en' : '' );
+		add_filter( 'perfsearch_post_language', $lang, 10, 2 );
+		$indexer = new Indexer( 0, Extractor::skip_terms() );
+		foreach ( array( 3, 4, 8 ) as $row ) {
+			$indexer->index( get_post( $this->ids[ $row ] ) );
+		}
+		remove_filter( 'perfsearch_post_language', $lang, 10 );
+		$this->set_state( array() );
+
+		$this->ours = array();
+		add_filter( 'perfsearch_query_language', $fr = static fn() => 'fr' );
+		$this->assertSame( array( 8 ), $this->rows( '/?s=hours' ) );
+		$this->assertLessThanOrEqual( 6, count( $this->ours ) );
+		global $wp_query;
+		$this->assertStringNotContainsString( 'post_title LIKE', $wp_query->request );
+		$this->assertSame( array( 7, 12 ), $this->rows( '/?s=bakery' ) );
+		$this->assertSame( array( 4 ), $this->rows( '/?s=tomatoes' ) );
+		remove_filter( 'perfsearch_query_language', $fr );
+		$this->assertSame( array( 3, 7, 12 ), $this->rows( '/?s=bakery' ) );
+	}
 }
