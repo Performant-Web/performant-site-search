@@ -24,16 +24,18 @@ final class Indexer {
 	const MAX_WORDS = 3000;
 	const CHUNK     = 500;
 	const WEIGHTS   = array(
-		'title'   => 5,
-		'excerpt' => 2,
-		'terms'   => 2,
-		'content' => 1,
+		'title'    => 5,
+		'excerpt'  => 2,
+		'terms'    => 2,
+		'content'  => 1,
+		'comments' => 1,
 	);
 	const TF_CAPS   = array(
-		'title'   => 255,
-		'excerpt' => 255,
-		'terms'   => 255,
-		'content' => 65535,
+		'title'    => 255,
+		'excerpt'  => 255,
+		'terms'    => 255,
+		'content'  => 65535,
+		'comments' => 255,
 	);
 
 	/**
@@ -217,7 +219,7 @@ final class Indexer {
 	}
 
 	/**
-	 * Words of the four fields: the first 3,000 different ones with their counts, and the post's length.
+	 * Words of the five fields: the first 3,000 different ones with their counts, and the post's length.
 	 *
 	 * @param array<string,string[]> $fields Words of each field, from Tokenizer::words().
 	 * @return array{tf:array<string|int,int[]>,len:int}
@@ -231,7 +233,7 @@ final class Indexer {
 					if ( count( $tf ) >= self::MAX_WORDS ) {
 						continue;
 					}
-					$tf[ $word ] = array( 0, 0, 0, 0 );
+					$tf[ $word ] = array( 0, 0, 0, 0, 0 );
 				}
 				$tf[ $word ][ $slot ] = min( $tf[ $word ][ $slot ] + 1, self::TF_CAPS[ $key ] );
 				$len                 += self::WEIGHTS[ $key ];
@@ -387,16 +389,16 @@ final class Indexer {
 	/**
 	 * Inserts the post's postings, 500 rows a statement.
 	 *
-	 * @param array<int,int[]> $rows Each: term_id, post_id, tf_title, tf_excerpt, tf_terms, tf_content.
+	 * @param array<int,int[]> $rows Each: term_id, post_id, tf_title, tf_excerpt, tf_terms, tf_content, tf_comments.
 	 */
 	private function insert_postings( array $rows ): void {
 		global $wpdb;
 		foreach ( array_chunk( $rows, self::CHUNK ) as $chunk ) {
 			$values = array();
 			foreach ( $chunk as $row ) {
-				$values[] = $wpdb->prepare( '(%d, %d, %d, %d, %d, %d)', ...$row ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+				$values[] = $wpdb->prepare( '(%d, %d, %d, %d, %d, %d, %d)', ...$row ); // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 			}
-			$this->query( 'INSERT INTO ' . Tables::name( 'postings' ) . ' (term_id, post_id, tf_title, tf_excerpt, tf_terms, tf_content) VALUES ' . implode( ', ', $values ) );
+			$this->query( 'INSERT INTO ' . Tables::name( 'postings' ) . ' (term_id, post_id, tf_title, tf_excerpt, tf_terms, tf_content, tf_comments) VALUES ' . implode( ', ', $values ) );
 		}
 	}
 }

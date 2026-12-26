@@ -290,4 +290,15 @@ class IndexerTest extends WP_UnitTestCase {
 		$this->indexer()->index( $post );
 		$this->assertSame( 'x', $wpdb->get_var( 'SELECT CONCAT( \'x\', lang ) FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = ' . $post->ID ) );
 	}
+
+	public function test_comment_words_go_to_tf_comments_with_length_one() {
+		global $wpdb;
+		update_option( 'perfsearch_settings', array( 'comments' => true ) );
+		$post = $this->post( 'Plain' );
+		self::factory()->comment->create( array( 'comment_post_ID' => $post->ID, 'comment_content' => 'quokka quokka wombat' ) );
+		$this->indexer()->index( $post );
+		$tf = (int) $wpdb->get_var( 'SELECT p.tf_comments FROM ' . Tables::name( 'postings' ) . ' p JOIN ' . Tables::name( 'terms' ) . " t ON t.term_id = p.term_id WHERE t.term = 'quokka'" );
+		$this->assertSame( 2, $tf );
+		$this->assertSame( 8, (int) $wpdb->get_var( 'SELECT len FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = ' . (int) $post->ID ) );
+	}
 }

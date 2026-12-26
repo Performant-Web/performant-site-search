@@ -45,6 +45,7 @@ class SettingsTest extends WP_UnitTestCase {
 					'content'  => 1,
 					'comments' => 1,
 				),
+				'comments'            => false,
 				'type_weights'        => array(),
 				'recency'             => 'off',
 			),
