@@ -185,6 +185,8 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'LIKE', $q->request );
 		$q = new WP_Query( array( 's' => '-"red fox"' ) );
 		$this->assertStringContainsString( 'LIKE', $q->request );
+		$q = new WP_Query( array( 's' => '-fox' ) );
+		$this->assertStringContainsString( 'LIKE', $q->request );
 	}
 
 	public function test_secondary_query_not_handled_by_default() {
@@ -318,6 +320,61 @@ class QueryHookTest extends WP_UnitTestCase {
 		$state = State::get();
 		$this->assertSame( 'stopped', $state['index'] );
 		$this->assertSame( 'table_missing', $state['stopped_by'] );
+	}
+
+	/**
+	 * Rows WordPress finds for a search with our hook off, as the same row numbers rows() returns.
+	 *
+	 * @param string $s The "s" to search.
+	 * @return int[]
+	 */
+	private function plain_rows( string $s ): array {
+		remove_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
+		$query = new WP_Query( array( 's' => $s ) );
+		add_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
+		$flip = array_flip( $this->ids );
+		return $this->sorted( array_map( fn( $p ) => $flip[ (int) $p->ID ] ?? 0, $query->posts ) );
+	}
+
+	public function test_phrase_search_budget() {
+		$this->rows( '/?s=%22sourdough+bread%22' );
+		$this->ours = array();
+		$this->assertNotEmpty( $this->rows( '/?s=%22sourdough+bread%22' ) );
+		$this->assertLessThanOrEqual( 5, count( $this->ours ) );
+		global $wp_query;
+		$this->assertStringNotContainsString( 'post_title LIKE', $wp_query->request );
+		$this->assertStringNotContainsString( 'post_excerpt LIKE', $wp_query->request );
+		$this->assertStringNotContainsString( 'post_content LIKE', $wp_query->request );
+	}
+
+	public function test_phrase_search_budget_with_counts_on() {
+		$this->counts_on();
+		$this->rows( '/?s=%22sourdough+bread%22' );
+		$this->ours = array();
+		$this->assertNotEmpty( $this->rows( '/?s=%22sourdough+bread%22' ) );
+		$this->assertLessThanOrEqual( 6, count( $this->ours ) );
+	}
+
+	public function test_failure_with_pairs_dropped_on_a_phrase_falls_back_to_wordpress() {
+		global $wpdb;
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'pairs' ) );
+		$this->break_ranking();
+		$expected = $this->plain_rows( '"sourdough bread"' );
+		$this->assertNotEmpty( $expected );
+		$this->assertSame( $expected, $this->sorted( $this->rows( '/?s=%22sourdough+bread%22' ) ) );
+		$state = State::get();
+		$this->assertSame( 'stopped', $state['index'] );
+		$this->assertSame( 'table_missing', $state['stopped_by'] );
+	}
+
+	public function test_phrase_and_plain_search_share_one_count_row() {
+		$this->counts_on();
+		$this->rows( '/?s=%22red+fox%22' );
+		$this->rows( '/?s=red+fox' );
+		$rows = $this->log_rows();
+		$this->assertCount( 1, $rows );
+		$this->assertSame( 'red fox', $rows[0]['query'] );
+		$this->assertSame( 2, (int) $rows[0]['searches'] );
 	}
 
 	public function test_failure_with_rules_dropped_leaves_the_index_ready() {

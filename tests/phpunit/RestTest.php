@@ -14,6 +14,8 @@ namespace Performant\SiteSearch\Tests;
 use Performant\SiteSearch\Cli;
 use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Core\Settings;
+use Performant\SiteSearch\Extractor;
+use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Jobs\BuildJob;
 use Performant\SiteSearch\Jobs\Lock;
 use Performant\SiteSearch\Searcher;
@@ -24,6 +26,7 @@ use WP_REST_Response;
 use WP_UnitTestCase;
 
 require_once __DIR__ . '/../fixtures/search/create.php';
+require_once __DIR__ . '/../fixtures/search-v2/create.php';
 
 /**
  * Tests for the class of the same name.
@@ -247,6 +250,36 @@ class RestTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'sourdough' ), $data['required'] );
 		$this->assertSame( array( 'zzzzqx' ), $data['excluded'] );
 		$this->assertSame( array( 'sourdough bread' ), $data['phrases'] );
+	}
+
+	/**
+	 * Indexes V1 to V7 of the v0.2 lab and writes the state a build would.
+	 */
+	private function build_lab_v2(): void {
+		$this->ids = perfsearch_lab_create_fixture_v2();
+		$indexer   = new Indexer( 0, Extractor::skip_terms() );
+		foreach ( array( 1, 2, 3, 4, 5, 6, 7 ) as $row ) {
+			$indexer->index( get_post( $this->ids[ $row ] ) );
+		}
+		global $wpdb;
+		State::write(
+			fn() => array(
+				'index'     => 'ready',
+				'docs'      => (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) ),
+				'total_len' => (int) $wpdb->get_var( 'SELECT SUM(len) FROM ' . Tables::name( 'docs' ) ),
+				'types'     => array( 'post', 'page' ),
+			)
+		);
+	}
+
+	public function test_search_reports_operators_on_the_v2_lab() {
+		$this->build_lab_v2();
+		$response = $this->request( 'GET', '/test', array( 'q' => '+red -scarf "red fox"' ) );
+		$this->assertSame( 200, $response->get_status() );
+		$data = $response->get_data();
+		$this->assertSame( array( 'red' ), $data['required'] );
+		$this->assertSame( array( 'scarf' ), $data['excluded'] );
+		$this->assertSame( array( 'red fox' ), $data['phrases'] );
 	}
 
 	public function test_search_without_a_word() {
