@@ -157,14 +157,18 @@ final class Watcher {
 	/**
 	 * Hooks: wp_insert_comment, edit_comment, deleted_comment. Notes the comment's post when comments are searched.
 	 *
-	 * @param int|string       $comment_id Comment ID.
-	 * @param \WP_Comment|null $comment    The comment, when core passes it.
+	 * The edit_comment hook passes the update's data array, not a WP_Comment, so only an object is used as one.
+	 *
+	 * @param int|string                            $comment_id Comment ID.
+	 * @param \WP_Comment|array<string, mixed>|null $comment    The comment or the update's data, when core passes one.
 	 */
 	public static function comment_changed( $comment_id, $comment = null ): void {
 		if ( ! Extractor::comments_on() ) {
 			return;
 		}
-		$comment = $comment ?? get_comment( (int) $comment_id );
+		if ( ! $comment instanceof \WP_Comment ) {
+			$comment = get_comment( (int) $comment_id );
+		}
 		if ( $comment ) {
 			self::post_id_changed( (int) $comment->comment_post_ID );
 		}
