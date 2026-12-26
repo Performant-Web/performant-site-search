@@ -81,6 +81,7 @@ class WatcherTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
+		delete_option( 'perfsearch_settings' );
 		Watcher::reset();
 		Tables::drop_all();
 		parent::tear_down();
@@ -284,5 +285,59 @@ class WatcherTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $this->sql );
 		$this->assertStringContainsString( Tables::name( 'queue' ), $this->sql[0] );
 		$this->assertSame( array( $this->ids[6] ), $this->queued() );
+	}
+
+	private function comment( int $post_id, string $text, string $approved = '1' ): int {
+		return self::factory()->comment->create(
+			array(
+				'comment_post_ID'  => $post_id,
+				'comment_content'  => $text,
+				'comment_approved' => $approved,
+			)
+		);
+	}
+
+	private function found( string $word ): int {
+		global $wpdb;
+		return (int) $wpdb->get_var(
+			$wpdb->prepare(
+				'SELECT COUNT(*) FROM ' . Tables::name( 'postings' ) . ' p JOIN ' . Tables::name( 'terms' ) . ' t ON t.term_id = p.term_id WHERE t.term = %s',
+				$word
+			)
+		);
+	}
+
+	public function test_comment_approved_then_trashed_follows_the_index() {
+		update_option( 'perfsearch_settings', array( 'comments' => true ) );
+		$post = $this->ids[6];
+		$id   = $this->comment( $post, 'Marvelous quokka', '0' );
+		$this->shutdown();
+		Queue::clear();
+		$this->sql = array();
+		wp_set_comment_status( $id, 'approve' );
+		$this->shutdown();
+		IndexJob::run( microtime( true ) + 20 );
+		$this->assertSame( 1, $this->found( 'quokka' ) );
+		wp_trash_comment( $id );
+		$this->shutdown();
+		IndexJob::run( microtime( true ) + 20 );
+		$this->assertSame( 0, $this->found( 'quokka' ) );
+	}
+
+	public function test_saving_a_comment_is_one_statement_on_the_queue() {
+		update_option( 'perfsearch_settings', array( 'comments' => true ) );
+		$this->sql = array();
+		$this->comment( $this->ids[6], 'Another remark' );
+		$this->assertSame( array(), $this->sql );
+		$this->shutdown();
+		$this->assertCount( 1, $this->sql );
+		$this->assertStringContainsString( Tables::name( 'queue' ), $this->sql[0] );
+	}
+
+	public function test_comment_with_setting_off_runs_nothing() {
+		$this->sql = array();
+		$this->comment( $this->ids[6], 'Another remark' );
+		$this->shutdown();
+		$this->assertSame( array(), $this->sql );
 	}
 }

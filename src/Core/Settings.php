@@ -32,6 +32,7 @@ final class Settings {
 				'content'  => 1,
 				'comments' => 1,
 			),
+			'comments'            => false,
 			'type_weights'        => array(),
 			'recency'             => 'off',
 		);

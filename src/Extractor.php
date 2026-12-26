@@ -7,6 +7,7 @@
 
 namespace Performant\SiteSearch;
 
+use Performant\SiteSearch\Core\Settings;
 use WP_Error;
 use WP_Post;
 
@@ -18,7 +19,7 @@ final class Extractor {
 
 	const MAX_TERMS         = 50;
 	const MAX_CONTENT_CHARS = 100000;
-	const FIELD_KEYS        = array( 'title', 'excerpt', 'terms', 'content' );
+	const FIELD_KEYS        = array( 'title', 'excerpt', 'terms', 'content', 'comments' );
 
 	/**
 	 * Post types a visitor can search for, whatever the owner has ticked.
@@ -154,19 +155,20 @@ final class Extractor {
 	}
 
 	/**
-	 * The four field texts of a post.
+	 * The five field texts of a post.
 	 *
 	 * @param WP_Post $post       The post.
 	 * @param int[]   $skip_terms From skip_terms().
-	 * @return array{title:string,excerpt:string,terms:string,content:string}
+	 * @return array{title:string,excerpt:string,terms:string,content:string,comments:string}
 	 */
 	public static function fields( WP_Post $post, array $skip_terms ): array {
 		$content = wp_strip_all_tags( strip_shortcodes( $post->post_content ) );
 		$fields  = array(
-			'title'   => $post->post_title,
-			'excerpt' => $post->post_excerpt,
-			'terms'   => self::terms_text( $post, $skip_terms ),
-			'content' => mb_substr( $content, 0, self::MAX_CONTENT_CHARS, 'UTF-8' ),
+			'title'    => $post->post_title,
+			'excerpt'  => $post->post_excerpt,
+			'terms'    => self::terms_text( $post, $skip_terms ),
+			'content'  => mb_substr( $content, 0, self::MAX_CONTENT_CHARS, 'UTF-8' ),
+			'comments' => self::comments_on() && self::is_searchable( $post ) ? CommentText::for_post( $post ) : '',
 		);
 
 		$filtered = apply_filters( 'perfsearch_post_fields', $fields, $post );
@@ -177,6 +179,13 @@ final class Extractor {
 			$result[ $key ] = is_scalar( $value ) ? (string) $value : '';
 		}
 		return $result;
+	}
+
+	/**
+	 * Whether the owner searches comments (off by default).
+	 */
+	public static function comments_on(): bool {
+		return (bool) Settings::get()['comments'];
 	}
 
 	/**

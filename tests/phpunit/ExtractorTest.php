@@ -7,6 +7,8 @@
 
 namespace Performant\SiteSearch\Tests;
 
+// phpcs:disable WordPress.Arrays.ArrayDeclarationSpacing
+
 use Performant\SiteSearch\Extractor;
 use WP_UnitTestCase;
 
@@ -176,7 +178,7 @@ class ExtractorTest extends WP_UnitTestCase {
 		);
 		$post   = self::factory()->post->create_and_get( array( 'post_excerpt' => 'Short' ) );
 		$fields = Extractor::fields( $post, array() );
-		$this->assertSame( array( 'title', 'excerpt', 'terms', 'content' ), array_keys( $fields ) );
+		$this->assertSame( array( 'title', 'excerpt', 'terms', 'content', 'comments' ), array_keys( $fields ) );
 		$this->assertStringContainsString( 'custom text', $fields['content'] );
 		$this->assertSame( '', $fields['excerpt'] );
 	}
@@ -242,5 +244,23 @@ class ExtractorTest extends WP_UnitTestCase {
 		$this->assertContains( 'post_tag', $list );
 		$this->assertNotContains( 'post_format', $list );
 		$this->assertNotContains( 'pa_color', $list );
+	}
+
+	public function test_comments_field_is_empty_when_off_and_never_read_for_unsearchable_posts() {
+		$draft  = self::factory()->post->create_and_get( array( 'post_status' => 'draft' ) );
+		$public = self::factory()->post->create_and_get();
+		self::factory()->comment->create( array( 'comment_post_ID' => $public->ID, 'comment_content' => 'Delicious' ) );
+		$this->assertSame( '', Extractor::fields( $public, array() )['comments'] );
+		update_option( 'perfsearch_settings', array( 'comments' => true ) );
+		$this->assertSame( 'Delicious', Extractor::fields( $public, array() )['comments'] );
+		$queries = 0;
+		$count   = static function ( $clauses ) use ( &$queries ) {
+			++$queries;
+			return $clauses;
+		};
+		add_filter( 'comments_clauses', $count );
+		$this->assertSame( '', Extractor::fields( $draft, array() )['comments'] );
+		remove_filter( 'comments_clauses', $count );
+		$this->assertSame( 0, $queries );
 	}
 }

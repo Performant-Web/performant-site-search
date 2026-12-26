@@ -52,6 +52,10 @@ final class Watcher {
 		add_action( 'set_object_terms', array( self::class, 'object_changed' ), 10, 1 );
 		add_action( 'deleted_term_relationships', array( self::class, 'object_changed' ), 10, 1 );
 		add_action( 'perfsearch_queue_post', array( self::class, 'queue_post' ), 10, 1 );
+		add_action( 'wp_insert_comment', array( self::class, 'comment_changed' ), 10, 2 );
+		add_action( 'edit_comment', array( self::class, 'comment_changed' ), 10, 2 );
+		add_action( 'transition_comment_status', array( self::class, 'comment_transitioned' ), 10, 3 );
+		add_action( 'deleted_comment', array( self::class, 'comment_changed' ), 10, 2 );
 		add_action( 'edited_term', array( self::class, 'term_edited' ), 10, 3 );
 	}
 
@@ -148,6 +152,34 @@ final class Watcher {
 		if ( (int) $post_id > 0 ) {
 			self::post_id_changed( (int) $post_id );
 		}
+	}
+
+	/**
+	 * Hooks: wp_insert_comment, edit_comment, deleted_comment. Notes the comment's post when comments are searched.
+	 *
+	 * @param int|string       $comment_id Comment ID.
+	 * @param \WP_Comment|null $comment    The comment, when core passes it.
+	 */
+	public static function comment_changed( $comment_id, $comment = null ): void {
+		if ( ! Extractor::comments_on() ) {
+			return;
+		}
+		$comment = $comment ?? get_comment( (int) $comment_id );
+		if ( $comment ) {
+			self::post_id_changed( (int) $comment->comment_post_ID );
+		}
+	}
+
+	/**
+	 * Hook: transition_comment_status.
+	 *
+	 * @param string      $new_status New status.
+	 * @param string      $old_status Old status.
+	 * @param \WP_Comment $comment    The comment.
+	 */
+	public static function comment_transitioned( $new_status, $old_status, $comment ): void {
+		unset( $new_status, $old_status );
+		self::comment_changed( (int) $comment->comment_ID, $comment );
 	}
 
 	/**
