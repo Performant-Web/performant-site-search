@@ -211,7 +211,7 @@ final class Watcher {
 			Events::failure( 'queue', $message, array( 'fix' => 'Build the index again to restore it.' ) );
 		}
 		$missing = Tables::missing();
-		$gone    = is_array( $missing ) ? array_intersect( $missing, array( 'terms', 'trigrams', 'postings', 'docs', 'queue' ) ) : array();
+		$gone    = is_array( $missing ) ? array_intersect( $missing, array_merge( Tables::INDEX, array( 'queue' ) ) ) : array();
 		State::write(
 			static function ( array $current ) use ( $gone, $message ) {
 				if ( 'ready' !== $current['index'] ) {

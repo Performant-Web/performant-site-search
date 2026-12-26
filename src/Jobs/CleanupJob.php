@@ -181,7 +181,7 @@ final class CleanupJob {
 			self::note( $gone->get_error_message() );
 			return null;
 		}
-		$other = array_values( array_diff( $gone, array( 'log' ) ) );
+		$other = array_values( array_diff( $gone, Tables::OPTIONAL ) );
 		State::write(
 			static function ( array $current ) use ( $gone, $other ) {
 				$changes = array();
@@ -193,6 +193,9 @@ final class CleanupJob {
 				}
 				if ( in_array( 'log', $gone, true ) && ! $current['log_missing'] ) {
 					$changes['log_missing'] = true;
+				}
+				if ( in_array( 'rules', $gone, true ) && ! $current['rules_missing'] ) {
+					$changes['rules_missing'] = true;
 				}
 				return $changes ? $changes : null;
 			}

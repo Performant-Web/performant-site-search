@@ -1,6 +1,6 @@
 <?php
 /**
- * The plugin's six tables: names, creation, emptying, sizes and the missing-table check (SPEC §9, F1, F3, F6).
+ * The plugin's eight tables: names, creation, emptying, sizes and the missing-table check (SPEC §9, F1, F3, F6).
  *
  * @package Performant\SiteSearch
  */
@@ -19,10 +19,13 @@ use WP_Error;
 final class Tables {
 
 	/** The four tables that make up the index. */
-	const INDEX = array( 'terms', 'trigrams', 'postings', 'docs' );
+	const INDEX = array( 'terms', 'trigrams', 'postings', 'docs', 'pairs' );
 
 	/** Every table of ours, in the order missing() reports them. */
-	const ALL = array( 'terms', 'trigrams', 'postings', 'docs', 'queue', 'log' );
+	const ALL = array( 'terms', 'trigrams', 'postings', 'docs', 'pairs', 'queue', 'log', 'rules' );
+
+	/** The tables search can do without: a missing one never stops search, a job or a build. */
+	const OPTIONAL = array( 'log', 'rules' );
 
 	/**
 	 * Full table name for a short name, per site.
@@ -36,7 +39,7 @@ final class Tables {
 	}
 
 	/**
-	 * Creates any of the six tables that is missing, then checks they all exist. Never drops or alters one.
+	 * Creates any of the eight tables that is missing, then checks they all exist. Never drops or alters one.
 	 *
 	 * @return string[]|WP_Error Short names created ([] when all existed), or the database's error.
 	 */
@@ -122,7 +125,7 @@ final class Tables {
 	}
 
 	/**
-	 * Drops all six tables (uninstall).
+	 * Drops all eight tables (uninstall).
 	 */
 	public static function drop_all(): void {
 		global $wpdb;
@@ -196,13 +199,20 @@ tf_title tinyint(3) unsigned NOT NULL DEFAULT 0,
 tf_excerpt tinyint(3) unsigned NOT NULL DEFAULT 0,
 tf_terms tinyint(3) unsigned NOT NULL DEFAULT 0,
 tf_content smallint(5) unsigned NOT NULL DEFAULT 0,
+tf_comments tinyint(3) unsigned NOT NULL DEFAULT 0,
 PRIMARY KEY  (term_id,post_id),
 KEY post_id (post_id)',
 			'docs'     => 'post_id bigint(20) unsigned NOT NULL,
 post_type varchar(20) NOT NULL,
 len int(10) unsigned NOT NULL,
 indexed datetime NOT NULL,
+posted date NOT NULL DEFAULT \'1970-01-01\',
+lang varchar(20) NOT NULL DEFAULT \'\',
 PRIMARY KEY  (post_id)',
+			'pairs'    => 'pair int(10) unsigned NOT NULL,
+post_id bigint(20) unsigned NOT NULL,
+PRIMARY KEY  (pair,post_id),
+KEY post_id (post_id)',
 			'queue'    => 'kind tinyint(3) unsigned NOT NULL,
 object_id bigint(20) unsigned NOT NULL,
 cursor_id bigint(20) unsigned NOT NULL DEFAULT 0,
@@ -215,6 +225,10 @@ query varchar(100) NOT NULL,
 searches int(10) unsigned NOT NULL DEFAULT 0,
 zero int(10) unsigned NOT NULL DEFAULT 0,
 PRIMARY KEY  (day,query_hash)',
+			'rules'    => 'kind tinyint(3) unsigned NOT NULL,
+rule_key varchar(100) COLLATE utf8mb4_bin NOT NULL,
+rule_value varchar(2048) NOT NULL DEFAULT \'\',
+PRIMARY KEY  (kind,rule_key)',
 		);
 		foreach ( $sql as $short => $body ) {
 			$sql[ $short ] = 'CREATE TABLE ' . self::name( $short ) . " (\n" . $body . "\n) $charset;";

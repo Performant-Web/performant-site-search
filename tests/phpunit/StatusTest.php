@@ -193,6 +193,25 @@ class StatusTest extends WP_UnitTestCase {
 		$this->assert_line( Status::header(), 'amber', 'log_missing', 'The search counts table was missing, so counting paused. It has been created again; earlier counts are lost. Search was not affected.' );
 	}
 
+	public function test_rules_missing() {
+		$this->ready( array( 'rules_missing' => true ) );
+		$this->assert_line( Status::header(), 'amber', 'rules_missing', 'The synonyms and redirects table was missing, so they paused. It has been created again; the earlier ones are lost. Search was not affected.' );
+		$this->ready(
+			array(
+				'rules_missing' => true,
+				'log_missing'   => true,
+			)
+		);
+		$this->assertSame( 'log_missing', Status::header()['code'] );
+	}
+
+	public function test_diagnostics_rules_table_line() {
+		$this->ready( array( 'rules_missing' => true ) );
+		$this->assertSame( 'yes', Status::diagnostics()['Rules table missing'] );
+		$this->ready( array( 'rules_missing' => false ) );
+		$this->assertSame( 'no', Status::diagnostics()['Rules table missing'] );
+	}
+
 	public function test_terms_full() {
 		$this->ready( array( 'terms_full' => true ) );
 		$this->assert_line( Status::header(), 'amber', 'terms_full', 'The dictionary is full at 500,000 words, so new words are not being added. Raise the cap with the perfsearch_max_terms filter, then press Build index.', array( 'build' ) );

@@ -147,7 +147,7 @@ class LifecycleTest extends WP_UnitTestCase {
 		update_option( 'perfsearch_keep_data', 1 );
 		Events::record( 'x' );
 		Lifecycle::uninstall();
-		$this->assertSame( array( 'terms', 'trigrams', 'postings', 'docs', 'queue' ), Tables::missing() );
+		$this->assertSame( array( 'terms', 'trigrams', 'postings', 'docs', 'pairs', 'queue', 'rules' ), Tables::missing() );
 		$names = $this->ours();
 		sort( $names );
 		$this->assertSame( array( 'perfsearch_events', 'perfsearch_settings' ), $names );

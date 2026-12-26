@@ -41,6 +41,13 @@ final class Screen {
 	private static bool $log_created = false;
 
 	/**
+	 * Whether this visit created the rules table, so rules_missing is cleared after the header is drawn.
+	 *
+	 * @var bool
+	 */
+	private static bool $rules_created = false;
+
+	/**
 	 * Hooks the menu entry.
 	 */
 	public static function register(): void {
@@ -92,8 +99,9 @@ final class Screen {
 			self::$create_error = State::redact( $created->get_error_message() );
 			return;
 		}
-		self::$log_created = in_array( 'log', $created, true );
-		if ( array_diff( $created, array( 'log' ) ) ) {
+		self::$log_created   = in_array( 'log', $created, true );
+		self::$rules_created = in_array( 'rules', $created, true );
+		if ( array_diff( $created, Tables::OPTIONAL ) ) {
 			State::write(
 				static function ( array $state ) {
 					if ( 'ready' !== $state['index'] ) {
@@ -133,6 +141,14 @@ final class Screen {
 				'cancel' => __( 'Cancel', 'performant-site-search' ),
 			)
 		);
+		if ( self::$rules_created ) {
+			self::$rules_created = false;
+			State::write(
+				static function ( array $state ) {
+					return empty( $state['rules_missing'] ) ? null : array( 'rules_missing' => false );
+				}
+			);
+		}
 		if ( self::$log_created ) {
 			self::$log_created = false;
 			State::write(

@@ -168,6 +168,17 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'notice-error', $html );
 	}
 
+	public function test_a_missing_rules_table_shows_amber_once() {
+		$this->set_state( array( 'rules_missing' => true ) );
+		\Performant\SiteSearch\Lab\Lab::drop( 'rules' );
+		$html = $this->visit();
+		$this->assertSame( array(), Tables::missing() );
+		$this->assertStringContainsString( 'data-perfsearch-notice="rules_missing"', $html );
+		$this->assertSame( 'ready', State::get()['index'] );
+		$this->assertFalse( State::get()['rules_missing'] );
+		$this->assertStringNotContainsString( 'rules_missing', $this->visit() );
+	}
+
 	public function test_a_missing_log_shows_amber_once() {
 		$this->set_state( array( 'log_missing' => true ) );
 		\Performant\SiteSearch\Lab\Lab::drop( 'log' );

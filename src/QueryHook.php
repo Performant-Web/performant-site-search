@@ -23,7 +23,7 @@ final class QueryHook {
 	const MAX_FAILURES = 5;
 
 	/** Tables whose absence stops the index. */
-	const ESSENTIAL = array( 'terms', 'trigrams', 'postings', 'docs', 'queue' );
+	const ESSENTIAL = array( 'terms', 'trigrams', 'postings', 'docs', 'pairs', 'queue' );
 
 	/**
 	 * The pre_get_posts callback.
