@@ -81,6 +81,34 @@ final class Tables {
 	}
 
 	/**
+	 * Brings a Schema 1 database to Schema 2: dbDelta adds the missing columns to `docs` and
+	 * `postings`, then the missing tables are created. Idempotent; never drops anything.
+	 *
+	 * @return true|WP_Error
+	 */
+	public static function upgrade() {
+		global $wpdb;
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+
+		$previous = $wpdb->suppress_errors( true );
+		$schemas  = self::schemas( $wpdb->get_charset_collate() );
+		$error    = '';
+		foreach ( array( 'docs', 'postings' ) as $short ) {
+			dbDelta( $schemas[ $short ] );
+			if ( '' === $error && '' !== $wpdb->last_error ) {
+				$error = $wpdb->last_error;
+			}
+		}
+		$wpdb->suppress_errors( $previous );
+		if ( '' !== $error ) {
+			return new WP_Error( 'perfsearch_tables', $error );
+		}
+
+		$created = self::ensure();
+		return is_wp_error( $created ) ? $created : true;
+	}
+
+	/**
 	 * Short names of the tables that do not exist, from one query.
 	 *
 	 * @return string[]|WP_Error In self::ALL order, or the database's error.
