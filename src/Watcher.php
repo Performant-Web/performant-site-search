@@ -20,6 +20,9 @@ final class Watcher {
 	/** Seconds between two queue failures in the event log. */
 	const FAILURE_EVERY = 3600;
 
+	/** Meta keys that change what a WooCommerce product is searched by (SPEC F13). */
+	const PRODUCT_META = array( '_sku', '_product_attributes' );
+
 	/**
 	 * Post IDs seen this request, as keys.
 	 *
@@ -60,11 +63,26 @@ final class Watcher {
 		add_action( 'added_post_meta', array( self::class, 'meta_changed' ), 10, 3 );
 		add_action( 'updated_post_meta', array( self::class, 'meta_changed' ), 10, 3 );
 		add_action( 'deleted_post_meta', array( self::class, 'meta_changed' ), 10, 3 );
+		// WooCommerce's hook names, which this plugin does not own. Without WooCommerce they never fire (SPEC F13).
+		foreach ( array( 'woocommerce_update_product', 'woocommerce_new_product', 'woocommerce_update_product_variation', 'woocommerce_new_product_variation', 'woocommerce_delete_product_variation', 'woocommerce_trash_product_variation' ) as $hook ) { // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+			add_action( $hook, array( self::class, 'product_hook' ), 10, 1 );
+		}
+	}
+
+	/**
+	 * Hooks: WooCommerce's product and variation save, create, delete and trash actions (SPEC F13). The first argument
+	 * is the product or variation ID; a variation queues its parent through post_id_changed().
+	 *
+	 * @param int $post_id Product or variation ID.
+	 */
+	public static function product_hook( $post_id ): void {
+		self::post_id_changed( (int) $post_id );
 	}
 
 	/**
 	 * Hooks: added_post_meta, updated_post_meta, deleted_post_meta. A listed field can take a post out of the index
-	 * even when the post is not saved (SPEC F17). Other keys cost nothing beyond the list check.
+	 * even when the post is not saved (SPEC F17). A SKU or attribute change on a product or variation queues it the
+	 * same way, for writes that bypass the data store (SPEC F13). Other keys cost nothing beyond the list checks.
 	 *
 	 * @param int|string $meta_id  Meta row ID.
 	 * @param int        $post_id  Post ID.
@@ -72,9 +90,19 @@ final class Watcher {
 	 */
 	public static function meta_changed( $meta_id, $post_id, $meta_key ): void {
 		unset( $meta_id );
-		if ( in_array( (string) $meta_key, Extractor::skip_meta(), true ) ) {
+		$key = (string) $meta_key;
+		if ( in_array( $key, Extractor::skip_meta(), true ) || ( in_array( $key, self::PRODUCT_META, true ) && self::is_product_row( (int) $post_id ) ) ) {
 			self::post_id_changed( (int) $post_id );
 		}
+	}
+
+	/**
+	 * Whether a post is a WooCommerce product or variation. Checked only for the keys in PRODUCT_META.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	private static function is_product_row( int $post_id ): bool {
+		return in_array( get_post_type( $post_id ), array( 'product', 'product_variation' ), true );
 	}
 
 	/**
@@ -137,18 +165,25 @@ final class Watcher {
 		}
 		if ( in_array( $post->post_type, Extractor::indexed_types(), true ) ) {
 			self::remember_post( (int) $post_id );
+		} elseif ( 'product_variation' === $post->post_type ) {
+			self::post_id_changed( (int) $post->post_parent );
 		}
 	}
 
 	/**
-	 * Notes a post when its type is indexed.
+	 * Notes a post when its type is indexed. A product variation is not searched itself, so it notes its parent (SPEC F13).
 	 *
 	 * @param int $post_id Post ID.
 	 */
 	public static function post_id_changed( $post_id ): void {
 		$type = get_post_type( (int) $post_id );
-		if ( $type && in_array( $type, Extractor::indexed_types(), true ) ) {
+		if ( ! $type ) {
+			return;
+		}
+		if ( in_array( $type, Extractor::indexed_types(), true ) ) {
 			self::remember_post( (int) $post_id );
+		} elseif ( 'product_variation' === $type ) {
+			self::post_id_changed( (int) get_post_field( 'post_parent', (int) $post_id ) );
 		}
 	}
 
