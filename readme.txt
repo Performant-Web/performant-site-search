@@ -102,6 +102,7 @@ Paste the "Copy diagnostics" block from Settings → Site Search into a support 
 * `perfsearch_capability`: the capability needed for our screen and routes.
 * `perfsearch_max_posts`, `perfsearch_max_terms`, `perfsearch_max_results`, `perfsearch_log_daily_cap`: the limits.
 * `perfsearch_index_post( bool $index, WP_Post $post )`: leave a searchable post out of the index.
+* `perfsearch_ancestor_types( string[] $types )` and `perfsearch_parent_types( string[] $types )`: the post types (default topic, reply) that are searchable only when every parent (default forum, topic) is published with no password.
 * `perfsearch_post_fields( array $fields, WP_Post $post )`: change the text indexed for a post, for example to add a custom field.
 * `perfsearch_handle_query( bool $handle, WP_Query $query )`: opt a query in or out.
 * `perfsearch_results( int[] $ids, string $query )`: change the list of post IDs found.
@@ -120,6 +121,7 @@ The index holds words from published posts that any visitor can already read, in
 = 0.1.0 =
 * In development.
 * A change to a WooCommerce product's SKU or attributes, or to one of its variations, searches the product again (SPEC §8 F13).
+* Topics and replies are searchable only when every parent forum or topic is published with no password (SPEC §8 F18).
 * An edited or deleted comment is searched as it now reads: its post is indexed again (SPEC §8 F10).
 * The Ranking tab has "Search comments", "Draw these when indexing" and "Leave out posts that have these custom fields"; saving a change asks for a rebuild first (SPEC §8 F10, F11, F17).
 * The Rules tab has "Synonyms" (one group a line) and "Redirects" (search words → address), saved by one form (SPEC §8 F14, F15).

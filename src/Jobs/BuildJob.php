@@ -10,6 +10,7 @@ namespace Performant\SiteSearch\Jobs;
 // Our own tables and the posts table, read in bounded batches; names come from Tables::name(), values go through prepare().
 // phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 
+use Performant\SiteSearch\Ancestors;
 use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Core\Jobs;
 use Performant\SiteSearch\Extractor;
@@ -233,6 +234,8 @@ final class BuildJob {
 		}
 		$indexer = new Indexer( (int) $state['terms'], (array) $state['skip_terms'] );
 		Extractor::prime_meta( $ids );
+		_prime_post_caches( $ids, false, false );
+		Ancestors::prime( array_filter( array_map( 'get_post', $ids ) ) );
 		foreach ( $ids as $id ) {
 			if ( $walk['examined'] > 0 && microtime( true ) >= $deadline ) {
 				break;
