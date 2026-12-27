@@ -33,12 +33,20 @@ Performant Site Search makes your site's own search page better. Results are ran
 * "Test a search", which shows the reason each result matched.
 * WP-CLI: `wp performant-search search`, `wp performant-search update`.
 * Copy diagnostics and Site Health info, which never hold a search text.
+* Phrases in quotes, `+word`, `-word` and `OR`.
+* Weights for fields and content types, and "Newer posts first".
+* Searching approved comments, off by default.
+* Text drawn by the shortcodes and blocks you list.
+* Product SKU, attributes and variations of WooCommerce products.
+* Synonyms, and search redirects to pages of your site.
+* Leaving out posts that have a custom field you list.
 
 No account, no card, no key; nothing is sent anywhere.
 
 **Good to know**
 
-* Languages written without spaces between words, such as Chinese, Japanese and Thai, are found poorly in this version.
+* Chinese, Japanese and Thai are found by pairs of characters; other methods may find more.
+* Drawing runs other plugins' code while the index is built; list only tags you trust.
 * Run only one plugin that replaces the site's search. If another one (Relevanssi or Ivory Search, for example) is active, both act on the same query.
 * A published post with no password is indexed even if a membership plugin restricts who may open it. See the FAQ.
 
@@ -64,15 +72,19 @@ Run one plugin that replaces the site's search. A second one, such as Relevanssi
 
 = Does it work with WooCommerce? =
 
-Yes. Products are found by name, descriptions, categories and tags, and products hidden from search stay hidden. Search by SKU and attributes comes later.
+Yes. Products are found by name, descriptions, categories and tags, and products hidden from search stay hidden. A product's SKU, the SKUs of its variations, and its attribute values find the product; variations are never listed on their own; hidden products stay hidden.
 
 = Is content hidden by a membership plugin searchable? =
 
-A published post with no password is indexed, even if a membership plugin restricts who may open it, and its title can appear in results, as it can with WordPress's own search. The `perfsearch_index_post` filter leaves such posts out.
+A published post with no password is indexed, even if a membership plugin restricts who may open it, and its title can appear in results, as it can with WordPress's own search. The `perfsearch_index_post` filter leaves such posts out. Plugins that restrict content keep their rules in different places, so list the custom fields that mark a post as restricted under "Leave out posts that have these custom fields" on the Ranking tab.
 
 = Which languages work? =
 
-Languages written without spaces between words, such as Chinese, Japanese and Thai, are found poorly in this version.
+Chinese, Japanese and Thai are found by pairs of characters; other methods may find more. Korean is written with spaces and works as other languages do.
+
+= Does it work with multilingual plugins? =
+
+Two filters let a site say which language a post is in and which language a search is in: `perfsearch_post_language` and `perfsearch_query_language`. No multilingual plugin is supported out of the box yet.
 
 = What do search counts keep? =
 
@@ -106,6 +118,9 @@ Paste the "Copy diagnostics" block from Settings → Site Search into a support 
 * `perfsearch_post_fields( array $fields, WP_Post $post )`: change the text indexed for a post, for example to add a custom field.
 * `perfsearch_handle_query( bool $handle, WP_Query $query )`: opt a query in or out.
 * `perfsearch_results( int[] $ids, string $query )`: change the list of post IDs found.
+* `perfsearch_post_language( string $language, WP_Post $post )`: the language code of a post, read when it is indexed.
+* `perfsearch_query_language( string $language, WP_Query $query )`: the language code of a search.
+* Action `perfsearch_queue_post( int $post_id )`: asks for a post to be indexed again, as a save does.
 * Action `perfsearch_index_built( int $posts )`: runs when a build finishes.
 
 == External services ==
@@ -120,6 +135,7 @@ The index holds words from published posts that any visitor can already read, in
 
 = 0.1.0 =
 * In development.
+* The readme describes the second version's features.
 * A change to a WooCommerce product's SKU or attributes, or to one of its variations, searches the product again (SPEC §8 F13).
 * Topics and replies are searchable only when every parent forum or topic is published with no password (SPEC §8 F18).
 * An edited or deleted comment is searched as it now reads: its post is indexed again (SPEC §8 F10).
