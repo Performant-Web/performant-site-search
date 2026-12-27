@@ -204,10 +204,18 @@ final class Extractor {
 	 */
 	public static function fields( WP_Post $post, array $skip_terms ): array {
 		$content = Renderer::active() ? Renderer::text( $post ) : wp_strip_all_tags( strip_shortcodes( $post->post_content ) );
-		$fields  = array(
-			'title'    => $post->post_title,
+		$title   = $post->post_title;
+		$terms   = self::terms_text( $post, $skip_terms );
+		if ( 'product' === $post->post_type && class_exists( 'WooCommerce' ) ) {
+			$terms_list = '' === $terms ? array() : explode( "\n", $terms );
+			$product    = self::product_text( $post, self::MAX_TERMS - count( $terms_list ) );
+			$title      = $product['title'];
+			$terms      = implode( "\n", array_merge( $terms_list, $product['terms'] ) );
+		}
+		$fields = array(
+			'title'    => $title,
 			'excerpt'  => $post->post_excerpt,
-			'terms'    => self::terms_text( $post, $skip_terms ),
+			'terms'    => $terms,
 			'content'  => mb_substr( $content, 0, self::MAX_CONTENT_CHARS, 'UTF-8' ),
 			'comments' => self::comments_on() && self::is_searchable( $post ) ? CommentText::for_post( $post ) : '',
 		);
@@ -259,5 +267,71 @@ final class Extractor {
 			}
 		);
 		return implode( "\n", array_slice( array_values( $rows ), 0, self::MAX_TERMS ) );
+	}
+
+	/**
+	 * A product's SKUs for the title text and its attribute values for the terms (SPEC §8 F13).
+	 * Reads stored data, not WooCommerce objects, so a variation never borrows the parent's SKU.
+	 *
+	 * @param WP_Post $product The product.
+	 * @param int     $room    How many attribute values still fit in the terms cap.
+	 * @return array{title:string,terms:string[]}
+	 */
+	public static function product_text( WP_Post $product, int $room = self::MAX_TERMS ): array {
+		$skus = array( trim( (string) get_post_meta( $product->ID, '_sku', true ) ) );
+		$ids  = get_posts(
+			array(
+				'post_type'      => 'product_variation',
+				'post_parent'    => $product->ID,
+				'post_status'    => 'publish',
+				'orderby'        => array(
+					'menu_order' => 'ASC',
+					'ID'         => 'ASC',
+				),
+				'posts_per_page' => self::MAX_TERMS,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+			)
+		);
+		if ( $ids ) {
+			update_meta_cache( 'post', $ids );
+			foreach ( $ids as $id ) {
+				$skus[] = trim( (string) get_post_meta( (int) $id, '_sku', true ) );
+			}
+		}
+		$skus = array_values( array_unique( array_filter( $skus, static fn( $sku ) => '' !== $sku ) ) );
+		return array(
+			'title' => implode( ' ', array_merge( array( $product->post_title ), $skus ) ),
+			'terms' => array_slice( self::attribute_values( $product ), 0, max( 0, $room ) ),
+		);
+	}
+
+	/**
+	 * Attribute values in the order of the product's attribute list.
+	 *
+	 * @param WP_Post $product The product.
+	 * @return string[]
+	 */
+	private static function attribute_values( WP_Post $product ): array {
+		$attributes = get_post_meta( $product->ID, '_product_attributes', true );
+		$values     = array();
+		foreach ( is_array( $attributes ) ? $attributes : array() as $attribute ) {
+			if ( ! is_array( $attribute ) ) {
+				continue;
+			}
+			if ( ! empty( $attribute['is_taxonomy'] ) ) {
+				$taxonomy = (string) ( $attribute['name'] ?? '' );
+				$names    = taxonomy_exists( $taxonomy ) ? wp_get_object_terms( $product->ID, $taxonomy, array( 'fields' => 'names' ) ) : array();
+				$values   = array_merge( $values, is_array( $names ) ? array_map( 'strval', $names ) : array() );
+				continue;
+			}
+			$text = html_entity_decode( (string) ( $attribute['value'] ?? '' ), ENT_QUOTES );
+			foreach ( explode( '|', $text ) as $value ) {
+				if ( '' !== trim( $value ) ) {
+					$values[] = trim( $value );
+				}
+			}
+		}
+		return $values;
 	}
 }
