@@ -158,7 +158,7 @@ final class Weights {
 	}
 
 	/**
-	 * Trimmed, non-empty names in order.
+	 * Trimmed, non-empty names in order, keyed by their 0-based posted line (blank lines keep their place, as in Rules::lines()).
 	 *
 	 * @param mixed $value Text or array.
 	 * @return array<int, string>
@@ -166,10 +166,10 @@ final class Weights {
 	private static function names( $value ): array {
 		$lines = is_array( $value ) ? array_values( $value ) : preg_split( '/\R/', (string) $value );
 		$out   = array();
-		foreach ( (array) $lines as $line ) {
+		foreach ( (array) $lines as $position => $line ) {
 			$name = is_scalar( $line ) ? trim( sanitize_text_field( (string) $line ) ) : '';
 			if ( '' !== $name ) {
-				$out[] = $name;
+				$out[ $position ] = $name;
 			}
 		}
 		return $out;

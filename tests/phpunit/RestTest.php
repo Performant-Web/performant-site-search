@@ -413,4 +413,20 @@ class RestTest extends WP_UnitTestCase {
 		$this->assertSame( array(), (array) get_option( 'perfsearch_settings', array() ) );
 		$this->assertSame( 'ready', State::get()['index'] );
 	}
+
+	/**
+	 * Intended: the values are saved first, the build request may fail after, and the owner presses Rebuild (SPEC F1).
+	 */
+	public function test_ranking_build_failure_keeps_the_values_and_returns_500() {
+		$this->build_lab();
+		$fail = static function ( $query ) {
+			return false !== strpos( $query, 'UPDATE' ) && false !== strpos( $query, 'perfsearch_state' ) ? 'SELECT 1 FROM DUAL WHERE 1 = 0' : $query;
+		};
+		add_filter( 'query', $fail );
+		$response = $this->post_ranking( array( 'skip_meta' => array( 'x_y' ) ) );
+		remove_filter( 'query', $fail );
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'perfsearch_state', $response->get_data()['code'] );
+		$this->assertSame( array( 'x_y' ), Settings::get()['skip_meta'] );
+	}
 }
