@@ -7,7 +7,7 @@
 
 namespace Performant\SiteSearch\Tests;
 
-// phpcs:disable WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing
+// phpcs:disable WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- WooCommerce's hook names, fired to stand in for it.
 
 use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Core\Jobs;
@@ -419,5 +419,104 @@ class WatcherTest extends WP_UnitTestCase {
 		$this->shutdown();
 		IndexJob::run( microtime( true ) + 20 );
 		$this->assertSame( 0, $this->found( 'narwhal' ) );
+	}
+
+	/**
+	 * Registers stand-ins for WooCommerce's product types, so the tests run without WooCommerce (SPEC F13).
+	 */
+	private function product_types(): void {
+		if ( ! post_type_exists( 'product' ) ) {
+			register_post_type( 'product', array( 'public' => true ) );
+		}
+		if ( ! post_type_exists( 'product_variation' ) ) {
+			register_post_type( 'product_variation', array( 'public' => false ) );
+		}
+	}
+
+	/**
+	 * A product with one variation, with the queue cleared and the watcher reset after they are made.
+	 *
+	 * @return int[] Product ID, variation ID.
+	 */
+	private function product_with_variation(): array {
+		$this->product_types();
+		$product   = self::factory()->post->create( array( 'post_type' => 'product', 'post_status' => 'publish', 'post_title' => 'Oak table' ) );
+		$variation = self::factory()->post->create( array( 'post_type' => 'product_variation', 'post_status' => 'publish', 'post_parent' => $product ) );
+		Watcher::reset();
+		Queue::clear();
+		return array( $product, $variation );
+	}
+
+	public function test_variation_update_hook_queues_parent_once() {
+		list( $product, $variation ) = $this->product_with_variation();
+		do_action( 'woocommerce_update_product_variation', $variation );
+		$this->shutdown();
+		$this->assertSame( array( $product ), $this->queued() );
+	}
+
+	public function test_product_update_hook_queues_product() {
+		list( $product ) = $this->product_with_variation();
+		do_action( 'woocommerce_update_product', $product );
+		$this->shutdown();
+		$this->assertSame( array( $product ), $this->queued() );
+	}
+
+	public function test_variation_sku_meta_without_a_save_queues_parent() {
+		list( $product, $variation ) = $this->product_with_variation();
+		update_post_meta( $variation, '_sku', 'BK-201' );
+		$this->shutdown();
+		$this->assertSame( array( $product ), $this->queued() );
+	}
+
+	public function test_product_attributes_meta_queues_product() {
+		list( $product ) = $this->product_with_variation();
+		update_post_meta( $product, '_product_attributes', array( 'pa_colour' => array( 'value' => 'Red' ) ) );
+		$this->shutdown();
+		$this->assertSame( array( $product ), $this->queued() );
+	}
+
+	public function test_trashed_variation_queues_parent() {
+		list( $product, $variation ) = $this->product_with_variation();
+		wp_trash_post( $variation );
+		$this->shutdown();
+		$this->assertSame( array( $product ), $this->queued() );
+	}
+
+	public function test_deleted_variation_queues_parent() {
+		list( $product, $variation ) = $this->product_with_variation();
+		$this->evict_on_delete();
+		wp_delete_post( $variation, true );
+		$this->shutdown();
+		$this->assertSame( array( $product ), $this->queued() );
+	}
+
+	public function test_product_save_with_variation_hooks_and_sku_is_one_statement() {
+		list( $product, $variation ) = $this->product_with_variation();
+		do_action( 'woocommerce_update_product', $product );
+		do_action( 'woocommerce_update_product_variation', $variation );
+		do_action( 'woocommerce_new_product_variation', $variation );
+		update_post_meta( $variation, '_sku', 'BK-202' );
+		$this->sql = array();
+		$this->shutdown();
+		$this->assertCount( 1, $this->sql );
+		$this->assertSame( array( $product ), $this->queued() );
+	}
+
+	public function test_sku_meta_on_a_post_queues_nothing() {
+		$post = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		Watcher::reset();
+		Queue::clear();
+		update_post_meta( $post, '_sku', 'NOT-A-PRODUCT' );
+		$this->shutdown();
+		$this->assertSame( array(), $this->queued() );
+	}
+
+	public function test_attribute_term_change_queues_product() {
+		list( $product ) = $this->product_with_variation();
+		register_taxonomy( 'pa_colour', 'product', array( 'public' => true ) );
+		wp_set_object_terms( $product, 'Red', 'pa_colour' );
+		$this->shutdown();
+		$this->assertSame( array( $product ), $this->queued() );
+		unregister_taxonomy( 'pa_colour' );
 	}
 }
