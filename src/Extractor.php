@@ -281,17 +281,16 @@ final class Extractor {
 		$skus = array( trim( (string) get_post_meta( $product->ID, '_sku', true ) ) );
 		$ids  = get_posts(
 			array(
-				'post_type'        => 'product_variation',
-				'post_parent'      => $product->ID,
-				'post_status'      => 'publish',
-				'orderby'          => array(
+				'post_type'      => 'product_variation',
+				'post_parent'    => $product->ID,
+				'post_status'    => 'publish',
+				'orderby'        => array(
 					'menu_order' => 'ASC',
 					'ID'         => 'ASC',
 				),
-				'posts_per_page'   => self::MAX_TERMS,
-				'fields'           => 'ids',
-				'no_found_rows'    => true,
-				'suppress_filters' => true,
+				'posts_per_page' => self::MAX_TERMS,
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
 			)
 		);
 		if ( $ids ) {
