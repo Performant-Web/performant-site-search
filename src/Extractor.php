@@ -203,7 +203,7 @@ final class Extractor {
 	 * @return array{title:string,excerpt:string,terms:string,content:string,comments:string}
 	 */
 	public static function fields( WP_Post $post, array $skip_terms ): array {
-		$content = wp_strip_all_tags( strip_shortcodes( $post->post_content ) );
+		$content = Renderer::active() ? Renderer::text( $post ) : wp_strip_all_tags( strip_shortcodes( $post->post_content ) );
 		$fields  = array(
 			'title'    => $post->post_title,
 			'excerpt'  => $post->post_excerpt,
