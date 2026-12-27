@@ -108,6 +108,7 @@ class RestTest extends WP_UnitTestCase {
 			array( 'POST', '/settings', array() ),
 			array( 'POST', '/log/clear', array() ),
 			array( 'POST', '/ranking', array() ),
+			array( 'POST', '/rules', array() ),
 		);
 		$admin  = get_current_user_id();
 		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
