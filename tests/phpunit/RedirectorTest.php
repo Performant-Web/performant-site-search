@@ -10,6 +10,8 @@ namespace Performant\SiteSearch\Tests;
 // phpcs:disable WordPress.DB, WordPress.NamingConventions.PrefixAllGlobals
 
 use Performant\SiteSearch\Core\Settings;
+use Performant\SiteSearch\Extractor;
+use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\QueryHook;
 use Performant\SiteSearch\Redirector;
 use Performant\SiteSearch\Rules;
@@ -179,6 +181,41 @@ class RedirectorTest extends WP_UnitTestCase {
 		$this->assertNull( Redirector::target( $this->main( '/?s=opening+hours' ) ) );
 		Redirector::maybe_redirect();
 		$this->assertNull( $this->sent );
+	}
+
+	/**
+	 * SPEC §12 v0.2 edge case: a key that is a common word. Redirects are keyed on the typed words, so F4's
+	 * common-word step (which only drops words from a search's results) does not stop the redirect.
+	 */
+	public function test_a_redirect_key_that_is_a_common_word_still_redirects() {
+		global $wpdb;
+		Rules::save( array( 'redirects' => array( 'the → /contact/' ) ) );
+		Redirector::reset();
+		$indexer = new Indexer( 0, Extractor::skip_terms() );
+		for ( $i = 0; $i < 3; $i++ ) {
+			$indexer->index(
+				self::factory()->post->create_and_get(
+					array(
+						'post_title'   => 'Note ' . $i,
+						'post_content' => 'the garden note',
+					)
+				)
+			);
+		}
+		$indexer->index(
+			self::factory()->post->create_and_get(
+				array(
+					'post_title'   => 'Other',
+					'post_content' => 'a bakery note',
+				)
+			)
+		);
+		$docs = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) );
+		$the  = (int) $wpdb->get_var( 'SELECT doc_count FROM ' . Tables::name( 'terms' ) . " WHERE term = 'the'" );
+		$this->assertGreaterThan( $docs / 2, $the, 'the premise: "the" is common' );
+
+		$this->assertSame( home_url( '/contact/' ), Redirector::target( $this->main( '/?s=the' ) ) );
+		$this->assertNull( Redirector::target( $this->main( '/?s=the+bakery' ) ) );
 	}
 
 	private function log_rows(): int {
