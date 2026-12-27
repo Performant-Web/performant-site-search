@@ -73,6 +73,8 @@ class WeightsTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $e->get_error_data()['line'] );
 		$e = Weights::validate_names( array( 'skip_meta' => "ok\n" . str_repeat( 'a', 61 ) ) );
 		$this->assertSame( 2, $e->get_error_data()['line'] );
+		$e = Weights::validate_names( array( 'skip_meta' => array( 'ok_key', '', 'bad name!' ) ) );
+		$this->assertSame( 3, $e->get_error_data()['line'] );
 		$this->assertIsArray( Weights::validate_names( array( 'skip_meta' => str_repeat( 'a', 60 ) ) ) );
 		$this->assertIsArray( Weights::validate_names( array( 'render' => 'any thing!' ) ) );
 	}

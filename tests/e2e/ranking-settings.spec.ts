@@ -13,8 +13,12 @@ test.beforeAll( () => {
 	testsCli( 'wp performant-search build' );
 } );
 
+// The test above starts a build with comments on. Put the settings back and finish a plain build, so the next spec sees `ready`.
 test.afterAll( () => {
 	testsCli( 'wp option delete perfsearch_settings' );
+	testsCli( 'wp cron event run --due-now' );
+	testsCli( 'wp option delete perfsearch_state' );
+	testsCli( 'wp performant-search build' );
 } );
 
 test( 'weighting content over title reorders a search', async ( { admin, page } ) => {
@@ -38,5 +42,5 @@ test( 'searching comments asks to rebuild, then builds', async ( { admin, page }
 	await page.getByRole( 'button', { name: 'Save changes' } ).click();
 	await expect( page.getByText( 'Saving will rebuild the index.' ) ).toBeVisible();
 	await page.getByRole( 'button', { name: 'Save and rebuild' } ).click();
-	await expect( page.getByText( /build|building|rebuild/i ).first() ).toBeVisible();
+	await expect( page.locator( '[data-perfsearch-notice="building"]' ) ).toContainText( 'Building the index' );
 } );

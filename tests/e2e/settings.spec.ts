@@ -9,6 +9,8 @@ test.beforeAll( () => {
 	// Lifecycle (activation) is not built yet; the jobs and the search hook wait for this option.
 	testsCli( 'wp option update perfsearch_db_version 1' );
 	searchFixture();
+	// Creating the posts may have queued a build; start from a clean state so ours is the one that runs.
+	testsCli( 'wp option delete perfsearch_state' );
 	testsCli( 'wp performant-search build' );
 } );
 
