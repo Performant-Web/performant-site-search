@@ -8,7 +8,10 @@ test.beforeAll( () => {
 	testsCli( 'wp option update perfsearch_db_version 1' );
 } );
 
+// Clear both kinds through the plugin's own code, so the rules table and the settings flags stay in step
+// for the specs that run after this one (the flags are set false by the save).
 test.afterAll( () => {
+	testsCli( "wp eval \"\\Performant\\SiteSearch\\Rules::save( array( 'synonyms' => array(), 'redirects' => array() ) );\"" );
 	testsCli( 'wp option delete perfsearch_settings' );
 } );
 

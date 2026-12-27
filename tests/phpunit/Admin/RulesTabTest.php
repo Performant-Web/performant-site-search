@@ -96,6 +96,7 @@ class RulesTabTest extends WP_UnitTestCase {
 	public function test_a_subscriber_or_a_bad_nonce_changes_nothing() {
 		try {
 			$this->post( array( 'synonyms' => 'car, automobile' ), 'other' );
+			$this->fail( 'A bad nonce was not refused.' );
 		} catch ( \WPDieException $e ) {
 			unset( $e );
 		}
