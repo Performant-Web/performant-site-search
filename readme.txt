@@ -127,6 +127,7 @@ The index holds words from published posts that any visitor can already read, in
 * The Rules tab has "Synonyms" (one group a line) and "Redirects" (search words → address), saved by one form (SPEC §8 F14, F15).
 * Phrases in quotes, +word, -word and OR now work in the search and in "Test a search".
 * The rules are stored and checked: synonym groups and search redirects can be saved through the REST route (SPEC §8 F14, F15). Synonyms and redirects apply to the site's search (F14, F15): a search whose words match a redirect goes to its address.
+* A redirect whose stored address is no longer on this site (after a domain change) is not followed: the visitor gets the search results as usual (SPEC §8 F15).
 * Updating from the first version adds the new index columns and tables, then rebuilds the index; until it ends WordPress's own search answers. Uninstall keeps the search counts and rules only when asked (SPEC §14).
 * Multisite: a new site gets its own tables and index, a deleted site loses them, and a site that existed before network activation is set up on first use (SPEC §11).
 * Activation creates the index tables and starts the first build, with no notice and no outside request; deactivating stops the background jobs and keeps everything; deleting the plugin removes its tables, settings and jobs, keeping settings and counts only when asked (SPEC §14).
