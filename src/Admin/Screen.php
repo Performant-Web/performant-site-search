@@ -15,6 +15,7 @@ use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Lifecycle;
 use Performant\SiteSearch\Queue;
 use Performant\SiteSearch\Rest;
+use Performant\SiteSearch\Rules;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Status;
 use Performant\SiteSearch\Tables;
@@ -55,6 +56,7 @@ final class Screen {
 		add_action( 'admin_menu', array( self::class, 'menu' ) );
 		add_action( 'admin_post_perfsearch_settings', array( self::class, 'save' ) );
 		add_action( 'admin_post_perfsearch_ranking', array( self::class, 'save_ranking' ) );
+		add_action( 'admin_post_perfsearch_rules', array( self::class, 'save_rules' ) );
 		add_action( 'admin_enqueue_scripts', array( self::class, 'enqueue' ) );
 	}
 
@@ -124,7 +126,7 @@ final class Screen {
 	public static function current_tab(): string {
 		// A read-only choice among three fixed values, so no nonce applies.
 		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
-		return in_array( $tab, array( 'searches', 'settings', 'ranking' ), true ) ? $tab : 'overview';
+		return in_array( $tab, array( 'searches', 'settings', 'ranking', 'rules' ), true ) ? $tab : 'overview';
 	}
 
 	/**
@@ -166,6 +168,7 @@ final class Screen {
 				'searches' => __( 'Searches', 'performant-site-search' ),
 				'settings' => __( 'Settings', 'performant-site-search' ),
 				'ranking'  => __( 'Ranking', 'performant-site-search' ),
+				'rules'    => __( 'Rules', 'performant-site-search' ),
 			),
 			$tab
 		);
@@ -175,6 +178,8 @@ final class Screen {
 			SettingsTab::render( self::take_result() );
 		} elseif ( 'ranking' === $tab ) {
 			RankingTab::render( self::take_result() );
+		} elseif ( 'rules' === $tab ) {
+			RulesTab::render( self::take_result() );
 		} else {
 			SearchesTab::render();
 		}
@@ -228,6 +233,50 @@ final class Screen {
 		self::process_ranking( wp_unslash( $_POST ) );
 		wp_safe_redirect( self::url( 'ranking' ) );
 		exit;
+	}
+
+	/**
+	 * The Rules tab's form post: saves both fields and goes back to the tab (SPEC §8 F14, F15).
+	 */
+	public static function save_rules(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification -- process_rules() checks the nonce first thing.
+		self::process_rules( wp_unslash( $_POST ) );
+		wp_safe_redirect( self::url( 'rules' ) );
+		exit;
+	}
+
+	/**
+	 * Checks the capability and nonce, saves the synonyms and redirects, and keeps the result for the next draw.
+	 *
+	 * @param array<string, mixed> $post The unslashed post.
+	 */
+	public static function process_rules( array $post ): void {
+		if ( ! current_user_can( CoreRest::capability() ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'performant-site-search' ), '', array( 'response' => 403 ) );
+		}
+		check_admin_referer( 'perfsearch_rules' );
+		$posted = array(
+			'synonyms'  => (string) ( $post['synonyms'] ?? '' ),
+			'redirects' => (string) ( $post['redirects'] ?? '' ),
+		);
+		$saved  = Rules::save(
+			array(
+				'synonyms'  => preg_split( '/\R/', $posted['synonyms'] ),
+				'redirects' => preg_split( '/\R/', $posted['redirects'] ),
+			)
+		);
+		if ( is_wp_error( $saved ) ) {
+			$data   = (array) $saved->get_error_data();
+			$result = array(
+				'message' => $saved->get_error_message(),
+				'field'   => $data['field'] ?? '',
+				'line'    => $data['line'] ?? 0,
+				'posted'  => $posted,
+			);
+		} else {
+			$result = array( 'saved' => true );
+		}
+		set_transient( 'perfsearch_form_' . get_current_user_id(), $result, 300 );
 	}
 
 	/**
