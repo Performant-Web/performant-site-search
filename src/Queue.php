@@ -25,6 +25,9 @@ final class Queue {
 	/** A waiting term; object_id is the term-taxonomy ID. */
 	const TERM = 2;
 
+	/** A post whose descendants must be checked; object_id is the post ID, cursor_id the last child ID added (SPEC F18). */
+	const DESCENDANTS = 3;
+
 	/** Above this many rows the queue is replaced by a build (SPEC F1, F2). */
 	const CAP = 20000;
 
@@ -33,26 +36,44 @@ final class Queue {
 
 	/**
 	 * Adds the given IDs to the queue. A row already waiting is neither added twice nor moved, so its time stays.
+	 * A waiting descendants row goes back to cursor 0, so a pass that was halfway starts again (SPEC F18).
 	 *
-	 * @param int   $kind One of self::POST or self::TERM.
+	 * @param int   $kind One of the kind constants.
 	 * @param int[] $ids  Post IDs or term-taxonomy IDs.
-	 * @return int|WP_Error The rows added, or the first statement's database error.
+	 * @return int|WP_Error The statements' affected rows, or the first statement's database error.
 	 */
 	public static function add( int $kind, array $ids ) {
-		$ids = array_values( array_unique( array_map( 'intval', $ids ) ) );
-		if ( ! $ids ) {
-			return 0;
+		return self::add_many( array( $kind => $ids ) );
+	}
+
+	/**
+	 * Adds rows of several kinds in as few statements as possible: one for up to CHUNK rows.
+	 *
+	 * @param array<int, int[]> $by_kind Kind => IDs.
+	 * @return int|WP_Error The statements' affected rows, or the first statement's database error.
+	 */
+	public static function add_many( array $by_kind ) {
+		$rows = array();
+		foreach ( $by_kind as $kind => $ids ) {
+			foreach ( array_unique( array_map( 'intval', $ids ) ) as $id ) {
+				$rows[] = array( (int) $kind, $id );
+			}
 		}
 		global $wpdb;
 		$table  = Tables::name( 'queue' );
 		$queued = gmdate( 'Y-m-d H:i:s' );
 		$added  = 0;
-		foreach ( array_chunk( $ids, self::CHUNK ) as $chunk ) {
+		foreach ( array_chunk( $rows, self::CHUNK ) as $chunk ) {
 			$values = array();
-			foreach ( $chunk as $id ) {
+			$resets = false;
+			foreach ( $chunk as list( $kind, $id ) ) {
 				$values[] = $wpdb->prepare( '(%d, %d, 0, %s)', $kind, $id, $queued );
+				$resets   = $resets || self::DESCENDANTS === $kind;
 			}
-			$result = self::execute( "INSERT IGNORE INTO $table (kind, object_id, cursor_id, queued) VALUES " . implode( ', ', $values ) );
+			$sql    = $resets
+				? "INSERT INTO $table (kind, object_id, cursor_id, queued) VALUES " . implode( ', ', $values ) . ' ON DUPLICATE KEY UPDATE cursor_id = IF(kind = ' . self::DESCENDANTS . ', 0, cursor_id)'
+				: "INSERT IGNORE INTO $table (kind, object_id, cursor_id, queued) VALUES " . implode( ', ', $values );
+			$result = self::execute( $sql );
 			if ( is_wp_error( $result ) ) {
 				return $result;
 			}
@@ -106,18 +127,19 @@ final class Queue {
 	}
 
 	/**
-	 * Moves a term row's cursor: the last post ID its batch added.
+	 * Moves a term or descendants row's cursor: the last ID its batch added.
 	 *
-	 * @param int $object_id The term-taxonomy ID.
+	 * @param int $kind      self::TERM or self::DESCENDANTS.
+	 * @param int $object_id The term-taxonomy ID or post ID.
 	 * @param int $cursor_id The highest post ID added so far.
 	 * @return true|WP_Error
 	 */
-	public static function advance( int $object_id, int $cursor_id ) {
+	public static function advance( int $kind, int $object_id, int $cursor_id ) {
 		global $wpdb;
 		$sql = $wpdb->prepare(
 			'UPDATE ' . Tables::name( 'queue' ) . ' SET cursor_id = %d WHERE kind = %d AND object_id = %d',
 			$cursor_id,
-			self::TERM,
+			$kind,
 			$object_id
 		);
 		return self::done( self::execute( $sql ) );

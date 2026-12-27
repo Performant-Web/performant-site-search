@@ -115,6 +115,79 @@ class WatcherTest extends WP_UnitTestCase {
 		return array_map( 'intval', $wpdb->get_col( 'SELECT object_id FROM ' . Tables::name( 'queue' ) . ' WHERE kind = 1 ORDER BY object_id' ) );
 	}
 
+	private function with_forum_types(): void {
+		foreach ( array( 'lab_forum', 'lab_topic' ) as $type ) {
+			register_post_type( $type, array( 'public' => true ) );
+		}
+		add_filter(
+			'perfsearch_parent_types',
+			static function () {
+				return array( 'lab_forum', 'lab_topic' );
+			}
+		);
+		add_filter(
+			'perfsearch_ancestor_types',
+			static function () {
+				return array( 'lab_topic' );
+			}
+		);
+		\Performant\SiteSearch\Ancestors::reset();
+	}
+
+	private function kind3(): array {
+		global $wpdb;
+		return $wpdb->get_results( 'SELECT object_id, cursor_id FROM ' . Tables::name( 'queue' ) . ' WHERE kind = 3', ARRAY_A );
+	}
+
+	/**
+	 * F18, SPEC §12: a forum whose status changes twice before the queue is worked is one kind 3 row, at cursor 0.
+	 */
+	public function test_forum_status_changed_twice_is_one_descendants_row_in_one_statement() {
+		$this->with_forum_types();
+		$forum = self::factory()->post->create( array( 'post_type' => 'lab_forum' ) );
+		$this->shutdown();
+		wp_update_post( array( 'ID' => $forum, 'post_status' => 'private' ) );
+		wp_update_post( array( 'ID' => $forum, 'post_status' => 'publish' ) );
+		$this->sql = array();
+		$this->shutdown();
+		$this->assertCount( 1, $this->sql );
+		$this->assertSame( array( array( 'object_id' => (string) $forum, 'cursor_id' => '0' ) ), $this->kind3() );
+		$this->assertContains( $forum, $this->queued() );
+
+		// A first pass got halfway; a second change in a later request sends it back to the start.
+		global $wpdb;
+		$wpdb->query( 'UPDATE ' . Tables::name( 'queue' ) . ' SET cursor_id = 77 WHERE kind = 3' );
+		wp_update_post( array( 'ID' => $forum, 'post_status' => 'private' ) );
+		$this->sql = array();
+		$this->shutdown();
+		$this->assertCount( 1, $this->sql );
+		$this->assertSame( array( array( 'object_id' => (string) $forum, 'cursor_id' => '0' ) ), $this->kind3() );
+	}
+
+	public function test_forum_password_and_parent_change_and_delete_queue_descendants() {
+		$this->with_forum_types();
+		$a = self::factory()->post->create( array( 'post_type' => 'lab_forum' ) );
+		$b = self::factory()->post->create( array( 'post_type' => 'lab_forum' ) );
+		$c = self::factory()->post->create( array( 'post_type' => 'lab_forum' ) );
+		$this->shutdown();
+		Queue::clear();
+		wp_update_post( array( 'ID' => $a, 'post_password' => 'x' ) );
+		wp_update_post( array( 'ID' => $b, 'post_parent' => $a ) );
+		wp_delete_post( $c, true );
+		$this->shutdown();
+		$ids = array_map( 'intval', array_column( $this->kind3(), 'object_id' ) );
+		sort( $ids );
+		$this->assertSame( array( $a, $b, $c ), $ids );
+	}
+
+	public function test_a_post_status_change_adds_no_descendants_row() {
+		$this->with_forum_types();
+		wp_update_post( array( 'ID' => $this->ids[6], 'post_status' => 'draft' ) );
+		$this->shutdown();
+		$this->assertSame( array(), $this->kind3() );
+		$this->assertContains( $this->ids[6], $this->queued() );
+	}
+
 	public function test_title_edit_is_one_queue_statement() {
 		wp_update_post(
 			array(

@@ -150,7 +150,7 @@ class QueueTest extends WP_UnitTestCase {
 	public function test_advance_moves_a_term_row_cursor() {
 		$this->insert_row( Queue::TERM, 5, '2026-01-01 10:00:00' );
 
-		$this->assertTrue( Queue::advance( 5, 500 ) );
+		$this->assertTrue( Queue::advance( Queue::TERM, 5, 500 ) );
 
 		$rows = Queue::oldest( 1 );
 		$this->assertSame( 500, $rows[0]['cursor_id'] );
@@ -209,7 +209,7 @@ class QueueTest extends WP_UnitTestCase {
 		$this->assertInstanceOf( WP_Error::class, Queue::add( Queue::POST, array( 1 ) ) );
 		$this->assertInstanceOf( WP_Error::class, Queue::oldest( 1 ) );
 		$this->assertInstanceOf( WP_Error::class, Queue::delete( Queue::POST, 1 ) );
-		$this->assertInstanceOf( WP_Error::class, Queue::advance( 1, 1 ) );
+		$this->assertInstanceOf( WP_Error::class, Queue::advance( Queue::TERM, 1, 1 ) );
 		$this->assertInstanceOf( WP_Error::class, Queue::clear() );
 		$this->assertInstanceOf( WP_Error::class, Queue::stats() );
 		$this->assertInstanceOf( WP_Error::class, Queue::over_cap() );

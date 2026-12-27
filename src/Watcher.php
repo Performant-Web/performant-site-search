@@ -38,6 +38,13 @@ final class Watcher {
 	private static array $terms = array();
 
 	/**
+	 * Parent post IDs whose descendants must be checked, as keys.
+	 *
+	 * @var array<int, true>
+	 */
+	private static array $parents = array();
+
+	/**
 	 * Whether the shutdown callback is added.
 	 *
 	 * @var bool
@@ -109,9 +116,10 @@ final class Watcher {
 	 * Forgets everything noted (tests).
 	 */
 	public static function reset(): void {
-		self::$posts  = array();
-		self::$terms  = array();
-		self::$hooked = false;
+		self::$posts   = array();
+		self::$terms   = array();
+		self::$parents = array();
+		self::$hooked  = false;
 		remove_action( 'shutdown', array( self::class, 'flush' ), 5 );
 	}
 
@@ -132,7 +140,9 @@ final class Watcher {
 	 * @param WP_Post $post       The post.
 	 */
 	public static function post_transitioned( $new_status, $old_status, $post ): void {
-		unset( $new_status, $old_status );
+		if ( $new_status !== $old_status ) {
+			self::remember_parent( $post );
+		}
 		self::post_saved( $post );
 	}
 
@@ -144,7 +154,9 @@ final class Watcher {
 	 * @param WP_Post $before  Before.
 	 */
 	public static function post_updated( $post_id, $after, $before ): void {
-		unset( $after );
+		if ( $after->post_password !== $before->post_password || (int) $after->post_parent !== (int) $before->post_parent ) {
+			self::remember_parent( $after );
+		}
 		if ( in_array( $before->post_type, Extractor::indexed_types(), true ) ) {
 			self::remember_post( (int) $post_id );
 			return;
@@ -163,6 +175,7 @@ final class Watcher {
 			self::post_id_changed( $post_id );
 			return;
 		}
+		self::remember_parent( $post );
 		if ( in_array( $post->post_type, Extractor::indexed_types(), true ) ) {
 			self::remember_post( (int) $post_id );
 		} elseif ( 'product_variation' === $post->post_type ) {
@@ -258,26 +271,30 @@ final class Watcher {
 	 * Writes what was noted: the only thing a save costs us.
 	 */
 	public static function flush(): void {
-		$posts = array_keys( self::$posts );
-		$terms = array_keys( self::$terms );
-		self::reset();
-		$error   = null;
 		$batches = array(
-			Queue::POST => $posts,
-			Queue::TERM => $terms,
+			Queue::POST        => array_keys( self::$posts ),
+			Queue::TERM        => array_keys( self::$terms ),
+			Queue::DESCENDANTS => array_keys( self::$parents ),
 		);
-		foreach ( $batches as $kind => $ids ) {
-			$result = Queue::add( $kind, $ids );
-			if ( is_wp_error( $result ) ) {
-				$error = $result;
-				break;
-			}
-		}
-		if ( $error ) {
+		self::reset();
+		$error = Queue::add_many( $batches );
+		if ( is_wp_error( $error ) ) {
 			self::fail( $error );
 			return;
 		}
 		IndexJob::request();
+	}
+
+	/**
+	 * Notes a post of a parent type: what is below it must be checked again (SPEC F18).
+	 *
+	 * @param WP_Post $post The post.
+	 */
+	private static function remember_parent( WP_Post $post ): void {
+		if ( in_array( $post->post_type, Ancestors::parent_types(), true ) ) {
+			self::$parents[ (int) $post->ID ] = true;
+			self::hook();
+		}
 	}
 
 	/**
