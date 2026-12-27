@@ -12,6 +12,7 @@ namespace Performant\SiteSearch\Tests;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Pairs;
+use Performant\SiteSearch\Searcher;
 use Performant\SiteSearch\Tables;
 use Performant\SiteSearch\Tokenizer;
 use WP_UnitTestCase;
@@ -300,5 +301,48 @@ class IndexerTest extends WP_UnitTestCase {
 		$tf = (int) $wpdb->get_var( 'SELECT p.tf_comments FROM ' . Tables::name( 'postings' ) . ' p JOIN ' . Tables::name( 'terms' ) . " t ON t.term_id = p.term_id WHERE t.term = 'quokka'" );
 		$this->assertSame( 2, $tf );
 		$this->assertSame( 8, (int) $wpdb->get_var( 'SELECT len FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = ' . (int) $post->ID ) );
+	}
+
+	/**
+	 * SPEC §12 v0.2 edge case: a post whose only text is an approved comment. It is indexed through the
+	 * comments field only when the setting is on; with it off, the post has no words and no postings.
+	 */
+	public function test_comment_only_post_is_indexed_through_comments_only_when_on() {
+		global $wpdb;
+		$post = $this->post( 'Temporary', 'Temporary text' );
+		$wpdb->update( $wpdb->posts, array( 'post_title' => '', 'post_content' => '' ), array( 'ID' => $post->ID ) );
+		clean_post_cache( $post->ID );
+		$post = get_post( $post->ID );
+		self::factory()->comment->create( array( 'comment_post_ID' => $post->ID, 'comment_content' => 'Marjoram tips', 'comment_approved' => 1 ) );
+
+		update_option( 'perfsearch_settings', array( 'comments' => false ) );
+		$this->assertTrue( $this->indexer()->index( $post )['indexed'] );
+		$this->assertSame( '0', $wpdb->get_var( 'SELECT len FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = ' . $post->ID ) );
+		$this->assertSame( 0, $this->rowcount( 'postings', 'post_id = ' . $post->ID ) );
+		$this->assertSame( array(), $this->found_ids( 'marjoram' ) );
+
+		update_option( 'perfsearch_settings', array( 'comments' => true ) );
+		$this->assertTrue( $this->indexer()->index( $post )['indexed'] );
+		$this->assertSame( array( $post->ID ), $this->found_ids( 'marjoram' ) );
+		$tf = $wpdb->get_row( 'SELECT p.tf_title, p.tf_excerpt, p.tf_terms, p.tf_content, p.tf_comments FROM ' . Tables::name( 'postings' ) . ' p JOIN ' . Tables::name( 'terms' ) . " t ON t.term_id = p.term_id WHERE t.term = 'marjoram' AND p.post_id = " . $post->ID, ARRAY_A );
+		$this->assertSame( array( '0', '0', '0', '0', '1' ), array_values( $tf ) );
+	}
+
+	/**
+	 * Post IDs the Searcher finds for a text, over the covered types.
+	 *
+	 * @param string $text The text.
+	 * @return int[]
+	 */
+	private function found_ids( string $text ): array {
+		global $wpdb;
+		$state  = array(
+			'docs'      => (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) ),
+			'total_len' => (int) $wpdb->get_var( 'SELECT SUM(len) FROM ' . Tables::name( 'docs' ) ),
+			'types'     => array( 'post' ),
+		);
+		$result = Searcher::search( $text, array( 'post' ), $state );
+		$this->assertIsArray( $result, is_wp_error( $result ) ? $result->get_error_message() : '' );
+		return array_map( fn( $r ) => (int) $r['id'], $result['rows'] );
 	}
 }
