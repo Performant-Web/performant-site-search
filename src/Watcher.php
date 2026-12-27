@@ -57,6 +57,24 @@ final class Watcher {
 		add_action( 'transition_comment_status', array( self::class, 'comment_transitioned' ), 10, 3 );
 		add_action( 'deleted_comment', array( self::class, 'comment_changed' ), 10, 2 );
 		add_action( 'edited_term', array( self::class, 'term_edited' ), 10, 3 );
+		add_action( 'added_post_meta', array( self::class, 'meta_changed' ), 10, 3 );
+		add_action( 'updated_post_meta', array( self::class, 'meta_changed' ), 10, 3 );
+		add_action( 'deleted_post_meta', array( self::class, 'meta_changed' ), 10, 3 );
+	}
+
+	/**
+	 * Hooks: added_post_meta, updated_post_meta, deleted_post_meta. A listed field can take a post out of the index
+	 * even when the post is not saved (SPEC F17). Other keys cost nothing beyond the list check.
+	 *
+	 * @param int|string $meta_id  Meta row ID.
+	 * @param int        $post_id  Post ID.
+	 * @param string     $meta_key Meta key.
+	 */
+	public static function meta_changed( $meta_id, $post_id, $meta_key ): void {
+		unset( $meta_id );
+		if ( in_array( (string) $meta_key, Extractor::skip_meta(), true ) ) {
+			self::post_id_changed( (int) $post_id );
+		}
 	}
 
 	/**

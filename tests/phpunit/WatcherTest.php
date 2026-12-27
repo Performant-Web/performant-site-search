@@ -11,6 +11,7 @@ namespace Performant\SiteSearch\Tests;
 
 use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Core\Jobs;
+use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Jobs\IndexJob;
@@ -275,6 +276,57 @@ class WatcherTest extends WP_UnitTestCase {
 		wp_update_post( array( 'ID' => $this->ids[6], 'post_title' => 'B' ) );
 		$this->shutdown();
 		$this->assertSame( 1, Events::count_since( 'queue', time() - 3600 ) );
+	}
+
+	/**
+	 * Creates a post and indexes it, so the tests start from an indexed post with an empty queue.
+	 */
+	private function indexed_post(): int {
+		$id = self::factory()->post->create( array( 'post_title' => 'Zebrafinch baking', 'post_content' => 'Zebrafinch baking' ) );
+		( new Indexer( 0, Extractor::skip_terms() ) )->index( get_post( $id ) );
+		Watcher::reset();
+		Queue::clear();
+		return $id;
+	}
+
+	private function docs_of( int $id ): string {
+		global $wpdb;
+		return (string) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = %d', $id ) );
+	}
+
+	public function test_a_listed_field_set_without_a_save_takes_the_post_out() {
+		$id = $this->indexed_post();
+		Settings::update( array( 'skip_meta' => array( 'lab_members_only' ) ) );
+		$this->sql = array();
+		update_post_meta( $id, 'lab_members_only', '1' );
+		$this->shutdown();
+		$this->assertCount( 1, $this->sql );
+		$this->assertSame( array( $id ), $this->queued() );
+		IndexJob::run( microtime( true ) + 20 );
+		$this->assertSame( '0', $this->docs_of( $id ) );
+	}
+
+	public function test_deleting_the_listed_field_puts_the_post_back() {
+		$id = $this->indexed_post();
+		Settings::update( array( 'skip_meta' => array( 'lab_members_only' ) ) );
+		update_post_meta( $id, 'lab_members_only', '1' );
+		$this->shutdown();
+		IndexJob::run( microtime( true ) + 20 );
+		$this->assertSame( '0', $this->docs_of( $id ) );
+		Watcher::reset();
+		Queue::clear();
+		delete_post_meta( $id, 'lab_members_only' );
+		$this->shutdown();
+		IndexJob::run( microtime( true ) + 20 );
+		$this->assertSame( '1', $this->docs_of( $id ) );
+	}
+
+	public function test_a_meta_change_of_an_unlisted_key_queues_nothing() {
+		Settings::update( array( 'skip_meta' => array( 'lab_members_only' ) ) );
+		$id = $this->indexed_post();
+		update_post_meta( $id, 'some_other_key', '1' );
+		$this->shutdown();
+		$this->assertSame( array(), $this->queued() );
 	}
 
 	public function test_queue_post_action_is_one_queue_statement() {

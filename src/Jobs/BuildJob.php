@@ -214,6 +214,7 @@ final class BuildJob {
 			return null;
 		}
 		$indexer = new Indexer( (int) $state['terms'], (array) $state['skip_terms'] );
+		Extractor::prime_meta( $ids );
 		foreach ( $ids as $id ) {
 			if ( $walk['examined'] > 0 && microtime( true ) >= $deadline ) {
 				break;
