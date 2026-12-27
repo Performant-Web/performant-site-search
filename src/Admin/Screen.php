@@ -18,6 +18,7 @@ use Performant\SiteSearch\Rest;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Status;
 use Performant\SiteSearch\Tables;
+use Performant\SiteSearch\Weights;
 
 /**
  * Rendered by the server. The buttons are hidden until assets/admin.js shows them, so none appears that cannot work.
@@ -247,15 +248,29 @@ final class Screen {
 				'weights'      => (array) ( $post['weights'] ?? array() ),
 				'type_weights' => (array) ( $post['type_weights'] ?? array() ),
 				'recency'      => $post['recency'] ?? 'off',
+				'comments'     => ! empty( $post['comments'] ),
+				'render'       => (string) ( $post['render'] ?? '' ),
+				'skip_meta'    => (string) ( $post['skip_meta'] ?? '' ),
 			);
-			$saved = Rest::save_ranking( $input );
-			if ( is_wp_error( $saved ) ) {
-				$data   = (array) $saved->get_error_data();
+			$names = Weights::validate_names( $input );
+			if ( empty( $post['confirm'] ) && ! is_wp_error( $names ) && Weights::names_changed( $names ) && ! is_wp_error( Weights::validate( $input ) ) ) {
 				$result = array(
-					'code'   => $saved->get_error_code(),
-					'field'  => $data['field'] ?? '',
-					'posted' => $input,
+					'confirm' => true,
+					'posted'  => $input,
 				);
+			} else {
+				$saved = Rest::save_ranking( $input );
+				if ( is_wp_error( $saved ) ) {
+					$data   = (array) $saved->get_error_data();
+					$result = array(
+						'code'   => $saved->get_error_code(),
+						'field'  => $data['field'] ?? '',
+						'line'   => $data['line'] ?? 0,
+						'posted' => $input,
+					);
+				} elseif ( $saved['build_started'] ) {
+					$result['built'] = true;
+				}
 			}
 		}
 		set_transient( 'perfsearch_form_' . get_current_user_id(), $result, 300 );

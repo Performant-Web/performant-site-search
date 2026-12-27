@@ -33,6 +33,8 @@ final class Settings {
 				'comments' => 1,
 			),
 			'comments'            => false,
+			'render'              => array(),
+			'skip_meta'           => array(),
 			'type_weights'        => array(),
 			'recency'             => 'off',
 		);

@@ -219,7 +219,7 @@ final class Rest {
 	 */
 	public static function ranking( WP_REST_Request $request ) {
 		$input = array();
-		foreach ( array( 'weights', 'type_weights', 'recency' ) as $key ) {
+		foreach ( array( 'weights', 'type_weights', 'recency', 'comments', 'render', 'skip_meta' ) as $key ) {
 			if ( null !== $request->get_param( $key ) ) {
 				$input[ $key ] = $request->get_param( $key );
 			}
@@ -229,22 +229,42 @@ final class Rest {
 	}
 
 	/**
-	 * Saves ranking weights: what is given replaces what is stored. Changes no index table and starts no build.
+	 * Saves ranking settings: what is given replaces what is stored. A change to comments, render or skip_meta
+	 * starts (or restarts) a build; weights alone start nothing (SPEC F9, F10, F11, F17).
 	 *
-	 * @param array<string, mixed> $input Any of weights (merged over the stored ones), type_weights, recency.
-	 * @return array<string, mixed>|WP_Error The saved weights, type_weights and recency.
+	 * @param array<string, mixed> $input Any of weights (merged over the stored ones), type_weights, recency, comments, render, skip_meta.
+	 * @return array<string, mixed>|WP_Error The saved values and build_started.
 	 */
 	public static function save_ranking( array $input ) {
 		$current = Weights::get();
 		if ( isset( $input['weights'] ) && is_array( $input['weights'] ) ) {
 			$input['weights'] = array_merge( $current['weights'], $input['weights'] );
 		}
-		$clean = Weights::validate( array_merge( $current, $input ) );
+		$clean = Weights::validate( array_merge( $current, array_diff_key( $input, array_flip( array( 'comments', 'render', 'skip_meta' ) ) ) ) );
 		if ( is_wp_error( $clean ) ) {
 			return $clean;
 		}
-		Settings::update( $clean );
-		return Weights::get();
+		$names = Weights::validate_names( $input );
+		if ( is_wp_error( $names ) ) {
+			return $names;
+		}
+		$rebuild = Weights::names_changed( $names );
+		Settings::update( $clean + $names );
+		$started = false;
+		if ( $rebuild ) {
+			$id = BuildJob::request();
+			if ( is_wp_error( $id ) ) {
+				return Routes::error( 'perfsearch_state', State::redact( $id->get_error_message() ), 500 );
+			}
+			$started = true;
+		}
+		$saved = Settings::get();
+		return Weights::get() + array(
+			'comments'      => (bool) $saved['comments'],
+			'render'        => $saved['render'],
+			'skip_meta'     => $saved['skip_meta'],
+			'build_started' => $started,
+		);
 	}
 
 	/**

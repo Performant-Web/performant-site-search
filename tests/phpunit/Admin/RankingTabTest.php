@@ -144,4 +144,35 @@ class RankingTabTest extends WP_UnitTestCase {
 		$this->visit();
 		$this->assertLessThanOrEqual( 12, $count );
 	}
+
+	public function test_a_changed_list_needs_confirming_then_builds() {
+		$form = $this->form( array( 'render' => "gallery\naudio" ) );
+		$html = $this->post( $form );
+		$this->assertStringContainsString( 'Saving will rebuild the index.', $html );
+		$this->assertStringContainsString( 'Save and rebuild', $html );
+		$this->assertSame( array(), Settings::get()['render'] );
+		$this->assertSame( 'ready', State::get()['index'] );
+
+		$this->post( $form + array( 'confirm' => '1' ) );
+		$this->assertSame( array( 'audio', 'gallery' ), Settings::get()['render'] );
+		$this->assertSame( 'building', State::get()['index'] );
+	}
+
+	public function test_comments_checkbox_and_refused_names_are_marked() {
+		$this->assertStringContainsString( 'name="comments" value="1"', $this->visit() );
+		$html = $this->post( $this->form( array( 'skip_meta' => 'bad name!' ) ) );
+		$this->assertStringContainsString( 'A custom field name is letters', $html );
+		$this->assertMatchesRegularExpression( '/<textarea[^>]*name="skip_meta"[^>]*aria-invalid="true"/', $html );
+		$this->assertSame( array(), Settings::get()['skip_meta'] );
+	}
+
+	public function test_reset_leaves_the_index_settings_alone() {
+		Settings::update( array( 'comments' => true, 'render' => array( 'a' ), 'skip_meta' => array( 'k' ) ) );
+		$this->post( array( 'reset' => '1' ) );
+		$settings = Settings::get();
+		$this->assertTrue( $settings['comments'] );
+		$this->assertSame( array( 'a' ), $settings['render'] );
+		$this->assertSame( array( 'k' ), $settings['skip_meta'] );
+		$this->assertSame( 'ready', State::get()['index'] );
+	}
 }

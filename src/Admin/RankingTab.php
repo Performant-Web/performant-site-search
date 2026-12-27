@@ -44,9 +44,67 @@ final class RankingTab {
 		self::fields( (array) ( $values['weights'] ?? array() ) + $stored['weights'], $field );
 		self::types( (array) ( $values['type_weights'] ?? array() ), $field );
 		self::recency( (string) ( $values['recency'] ?? 'off' ) );
+		self::index_settings( $values, $field );
+		self::buttons( ! empty( $result['confirm'] ) );
+		echo '</form>';
+	}
+
+	/**
+	 * Search comments, the shortcodes and blocks to draw, and the custom fields that leave a post out (SPEC F10, F11, F17).
+	 *
+	 * @param array<string, mixed> $values Posted values, or empty to show what is stored.
+	 * @param string               $field  The refused field, or an empty string.
+	 */
+	private static function index_settings( array $values, string $field ): void {
+		$stored = Settings::get();
+		$show   = array();
+		foreach ( array( 'render', 'skip_meta' ) as $key ) {
+			$value        = $values[ $key ] ?? $stored[ $key ];
+			$show[ $key ] = is_array( $value ) ? implode( "\n", $value ) : (string) $value;
+		}
+		$comments = array_key_exists( 'comments', $values ) ? (bool) $values['comments'] : (bool) $stored['comments'];
+		printf(
+			'<p><label><input type="checkbox" name="comments" value="1"%s> %s</label></p>',
+			checked( $comments, true, false ),
+			esc_html__( 'Search comments', 'performant-site-search' )
+		);
+		$areas = array(
+			'render'    => array(
+				__( 'Draw these when indexing', 'performant-site-search' ),
+				__( 'Shortcode tags and dynamic block names, one per line, at most 20. Drawing runs other plugins\' code while the index is built; list only tags you trust.', 'performant-site-search' ),
+			),
+			'skip_meta' => array(
+				__( 'Leave out posts that have these custom fields', 'performant-site-search' ),
+				__( 'One field name per line, at most 20. The page stays as it is; only search leaves it out.', 'performant-site-search' ),
+			),
+		);
+		foreach ( $areas as $key => $text ) {
+			$bad = $field === $key ? ' aria-invalid="true" aria-describedby="' . self::ERROR_ID . '"' : '';
+			printf(
+				'<p><label for="perfsearch-%1$s"><strong>%2$s</strong></label><br><textarea id="perfsearch-%1$s" name="%1$s" rows="4" cols="40" class="large-text code"%4$s>%3$s</textarea><br><span class="description">%5$s</span></p>',
+				esc_attr( $key ),
+				esc_html( $text[0] ),
+				esc_textarea( $show[ $key ] ),
+				$bad, // phpcs:ignore WordPress.Security.EscapeOutput -- fixed attributes.
+				esc_html( $text[1] )
+			);
+		}
+	}
+
+	/**
+	 * The save buttons, or the confirmation line with its two buttons.
+	 *
+	 * @param bool $confirm Whether the change needs confirming.
+	 */
+	private static function buttons( bool $confirm ): void {
+		if ( $confirm ) {
+			echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'Saving will rebuild the index. WordPress\'s own search answers until the build finishes.', 'performant-site-search' ) . '</p></div>';
+			echo '<p><button type="submit" class="button button-primary" name="confirm" value="1">' . esc_html__( 'Save and rebuild', 'performant-site-search' ) . '</button> ';
+			echo '<a class="button" href="' . esc_url( Screen::url( 'ranking' ) ) . '">' . esc_html__( 'Cancel', 'performant-site-search' ) . '</a></p>';
+			return;
+		}
 		echo '<p><button type="submit" class="button button-primary">' . esc_html__( 'Save changes', 'performant-site-search' ) . '</button> ';
 		echo '<button type="submit" class="button" name="reset" value="1" formnovalidate>' . esc_html__( 'Reset to defaults', 'performant-site-search' ) . '</button></p>';
-		echo '</form>';
 	}
 
 	/**
@@ -66,6 +124,10 @@ final class RankingTab {
 		switch ( $code ) {
 			case 'perfsearch_no_weight':
 				return __( 'Give at least one field a weight above 0.', 'performant-site-search' );
+			case 'perfsearch_too_many_names':
+				return __( 'List at most 20 names.', 'performant-site-search' );
+			case 'perfsearch_bad_meta_key':
+				return __( 'A custom field name is letters, digits, _ and -, up to 60 characters.', 'performant-site-search' );
 			case 'perfsearch_bad_type':
 				return __( 'That content type is not searched.', 'performant-site-search' );
 			default:

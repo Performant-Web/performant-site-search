@@ -377,4 +377,39 @@ class RestTest extends WP_UnitTestCase {
 		$this->assertSame( $before, $count() );
 		$this->assertSame( 'ready', State::get()['index'] );
 	}
+
+	public function test_ranking_comments_and_names_start_a_build_only_when_changed() {
+		$this->build_lab();
+		$response = $this->post_ranking( array( 'weights' => array( 'title' => 3 ) ) );
+		$this->assertFalse( $response->get_data()['build_started'] );
+		$this->assertSame( 'ready', State::get()['index'] );
+
+		$response = $this->post_ranking( array( 'comments' => true ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( $response->get_data()['comments'] );
+		$this->assertTrue( $response->get_data()['build_started'] );
+		$this->assertSame( 'building', State::get()['index'] );
+
+		State::write(
+			static function () {
+				return array( 'index' => 'ready' );
+			}
+		);
+		$this->assertFalse( $this->post_ranking( array( 'comments' => true ) )->get_data()['build_started'] );
+		$this->assertSame( 'ready', State::get()['index'] );
+
+		$response = $this->post_ranking( array( 'render' => array( 'b', 'a', 'a' ), 'skip_meta' => array( 'x_y' ) ) );
+		$this->assertSame( array( 'a', 'b' ), $response->get_data()['render'] );
+		$this->assertSame( array( 'x_y' ), $response->get_data()['skip_meta'] );
+		$this->assertTrue( $response->get_data()['build_started'] );
+	}
+
+	public function test_ranking_refused_names_store_nothing() {
+		$this->build_lab();
+		$response = $this->post_ranking( array( 'weights' => array( 'title' => 3 ), 'skip_meta' => array( 'bad name!' ) ) );
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'perfsearch_bad_meta_key', $response->get_data()['code'] );
+		$this->assertSame( array(), (array) get_option( 'perfsearch_settings', array() ) );
+		$this->assertSame( 'ready', State::get()['index'] );
+	}
 }
