@@ -116,6 +116,13 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertFalse( wp_next_scheduled( 'perfsearch_job_build' ) );
 	}
 
+	public function test_the_rules_tab_is_drawn_and_listed_after_ranking() {
+		$_GET['tab'] = 'rules';
+		$html        = $this->visit();
+		$this->assertStringContainsString( 'name="action" value="perfsearch_rules"', $html );
+		$this->assertMatchesRegularExpression( '/Overview.*Searches.*Settings.*Ranking.*Rules/s', $html );
+	}
+
 	public function test_cancel_only_while_building() {
 		$this->assertStringNotContainsString( 'data-perfsearch-action="cancel"', $this->visit() );
 		$this->set_state(
@@ -155,6 +162,8 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertSame( 'overview', Screen::current_tab() );
 		$_GET['tab'] = 'settings';
 		$this->assertSame( 'settings', Screen::current_tab() );
+		$_GET['tab'] = 'rules';
+		$this->assertSame( 'rules', Screen::current_tab() );
 	}
 
 	public function test_a_missing_index_table_is_created_and_stops_the_state() {
