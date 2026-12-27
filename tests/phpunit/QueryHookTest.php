@@ -345,6 +345,7 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->assertStringNotContainsString( 'post_title LIKE', $wp_query->request );
 		$this->assertStringNotContainsString( 'post_excerpt LIKE', $wp_query->request );
 		$this->assertStringNotContainsString( 'post_content LIKE', $wp_query->request );
+		$this->assertLessThanOrEqual( $this->unquoted_statements(), count( $this->ours ) );
 	}
 
 	public function test_phrase_search_budget_with_counts_on() {
@@ -353,6 +354,24 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->ours = array();
 		$this->assertNotEmpty( $this->rows( '/?s=%22sourdough+bread%22' ) );
 		$this->assertLessThanOrEqual( 6, count( $this->ours ) );
+		$this->assertLessThanOrEqual( $this->unquoted_statements(), count( $this->ours ) );
+	}
+
+	/**
+	 * Statements on our tables for the same words unquoted (warm request first).
+	 * A phrase skips the typo and prefix lookups, so it may not run more than this.
+	 * Saves and restores the phrase run's count so the caller can still read it.
+	 *
+	 * @return int
+	 */
+	private function unquoted_statements(): int {
+		$phrase = $this->ours;
+		$this->rows( '/?s=sourdough+bread' );
+		$this->ours = array();
+		$this->rows( '/?s=sourdough+bread' );
+		$plain      = count( $this->ours );
+		$this->ours = $phrase;
+		return $plain;
 	}
 
 	public function test_failure_with_pairs_dropped_on_a_phrase_falls_back_to_wordpress() {
