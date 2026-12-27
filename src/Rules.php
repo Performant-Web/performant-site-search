@@ -32,6 +32,20 @@ final class Rules {
 	const MAX_VALUE     = 2048;
 
 	/**
+	 * Whether this request has already marked rules_missing, so a page that reads twice writes once.
+	 *
+	 * @var bool
+	 */
+	private static bool $read_failure_marked = false;
+
+	/**
+	 * Forgets that a read failed in this request (tests).
+	 */
+	public static function reset(): void {
+		self::$read_failure_marked = false;
+	}
+
+	/**
 	 * Validates and saves; a kind that is not given stays as it is. Nothing is written when anything is refused.
 	 *
 	 * @param array<string, mixed> $input Optional `synonyms` and `redirects`, each a list of lines.
@@ -106,9 +120,16 @@ final class Rules {
 			return array();
 		}
 		global $wpdb;
-		$holders = implode( ', ', array_fill( 0, count( $words ), '%s' ) );
-		$found   = $wpdb->get_results( $wpdb->prepare( 'SELECT rule_key, rule_value FROM ' . Tables::name( 'rules' ) . ' WHERE kind = %d AND rule_key IN ( ' . $holders . ' )', array_merge( array( self::SYNONYM ), array_values( $words ) ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$out     = array();
+		$holders  = implode( ', ', array_fill( 0, count( $words ), '%s' ) );
+		$previous = $wpdb->suppress_errors( true );
+		$found    = $wpdb->get_results( $wpdb->prepare( 'SELECT rule_key, rule_value FROM ' . Tables::name( 'rules' ) . ' WHERE kind = %d AND rule_key IN ( ' . $holders . ' )', array_merge( array( self::SYNONYM ), array_values( $words ) ) ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$failed   = '' !== $wpdb->last_error;
+		$wpdb->suppress_errors( $previous );
+		if ( $failed ) {
+			self::read_failed();
+			return array();
+		}
+		$out = array();
 		foreach ( (array) $found as $row ) {
 			$out[ (string) $row['rule_key'] ] = explode( ' ', (string) $row['rule_value'] );
 		}
@@ -126,8 +147,35 @@ final class Rules {
 			return null;
 		}
 		global $wpdb;
-		$found = $wpdb->get_var( $wpdb->prepare( 'SELECT rule_value FROM ' . Tables::name( 'rules' ) . ' WHERE kind = %d AND rule_key = %s', self::REDIRECT, $key ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$previous = $wpdb->suppress_errors( true );
+		$found    = $wpdb->get_var( $wpdb->prepare( 'SELECT rule_value FROM ' . Tables::name( 'rules' ) . ' WHERE kind = %d AND rule_key = %s', self::REDIRECT, $key ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$failed   = '' !== $wpdb->last_error;
+		$wpdb->suppress_errors( $previous );
+		if ( $failed ) {
+			self::read_failed();
+			return null;
+		}
 		return null === $found ? null : (string) $found;
+	}
+
+	/**
+	 * A failed read of the rules table: search goes on without them. The table's absence is shown in the
+	 * header (SPEC §8 Schema 2, handled like the counts table); the search text is never logged.
+	 */
+	private static function read_failed(): void {
+		if ( self::$read_failure_marked ) {
+			return;
+		}
+		self::$read_failure_marked = true;
+		$gone                      = Tables::missing();
+		if ( ! is_array( $gone ) || ! in_array( 'rules', $gone, true ) ) {
+			return;
+		}
+		State::write(
+			static function ( array $current ) {
+				return empty( $current['rules_missing'] ) ? array( 'rules_missing' => true ) : null;
+			}
+		);
 	}
 
 	/**

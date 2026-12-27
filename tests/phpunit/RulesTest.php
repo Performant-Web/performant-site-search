@@ -11,6 +11,7 @@ namespace Performant\SiteSearch\Tests;
 
 use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Rules;
+use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -28,6 +29,8 @@ class RulesTest extends WP_UnitTestCase {
 		Tables::drop_all();
 		Tables::ensure();
 		delete_option( 'perfsearch_settings' );
+		delete_option( State::OPTION );
+		Rules::reset();
 		$GLOBALS['wp_rest_server'] = null;
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 	}
@@ -37,6 +40,7 @@ class RulesTest extends WP_UnitTestCase {
 		remove_all_filters( 'query' );
 		Tables::drop_all();
 		delete_option( 'perfsearch_settings' );
+		delete_option( State::OPTION );
 		parent::tear_down();
 	}
 
@@ -135,6 +139,30 @@ class RulesTest extends WP_UnitTestCase {
 		$this->assertSame( $before, $wpdb->num_queries );
 		$this->post( array( 'synonyms' => array( 'car, automobile' ), 'redirects' => array( 'hours → /contact/' ) ) );
 		$this->assertSame( array( 'car' => array( 'automobile' ) ), Rules::synonyms_for( array( 'car', 'zzz' ) ) );
+	}
+
+	public function test_a_redirect_read_with_the_table_dropped_is_quiet_and_sets_rules_missing() {
+		global $wpdb;
+		$this->post( array( 'redirects' => array( 'opening hours → /contact/' ) ) );
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'rules' ) );
+		$shown = $wpdb->show_errors;
+		$wpdb->show_errors();
+		ob_start();
+		$address = Rules::redirect_for( 'opening hours' );
+		$printed = ob_get_clean();
+		$wpdb->show_errors( $shown );
+		$this->assertNull( $address );
+		$this->assertSame( '', $printed );
+		$this->assertTrue( State::get()['rules_missing'] );
+	}
+
+	public function test_a_redirect_read_with_the_table_present_keeps_the_flag_and_adds_no_statement() {
+		global $wpdb;
+		$this->post( array( 'redirects' => array( 'opening hours → /contact/' ) ) );
+		$before = $wpdb->num_queries;
+		$this->assertSame( '/contact/', Rules::redirect_for( 'opening hours' ) );
+		$this->assertSame( $before + 1, $wpdb->num_queries );
+		$this->assertFalse( State::get()['rules_missing'] );
 	}
 
 	public function test_a_missing_table_is_created_on_save() {
