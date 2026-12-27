@@ -75,11 +75,118 @@ class IndexJobTest extends WP_UnitTestCase {
 		$wpdb->query( "DELETE FROM {$wpdb->term_relationships} WHERE term_taxonomy_id = " . self::FAKE_TT );
 		Jobs::use_runner( 'wp-cron' );
 		Watcher::reset();
+		\Performant\SiteSearch\Ancestors::reset();
 		remove_all_filters( 'query' );
 		Lock::clear();
 		Tables::drop_all();
 		delete_option( 'perfsearch_db_version' );
 		parent::tear_down();
+	}
+
+	private function forum_types(): void {
+		foreach ( array( 'lab_forum', 'lab_topic', 'lab_reply' ) as $type ) {
+			register_post_type( $type, array( 'public' => true ) );
+		}
+		add_filter( 'perfsearch_ancestor_types', array( $this, 'f18_checked' ) );
+		add_filter( 'perfsearch_parent_types', array( $this, 'f18_parents' ) );
+		\Performant\SiteSearch\Ancestors::reset();
+		State::write(
+			static function () {
+				return array( 'types' => Extractor::indexed_types() );
+			}
+		);
+	}
+
+	public function f18_checked() {
+		return array( 'lab_topic', 'lab_reply' );
+	}
+
+	public function f18_parents() {
+		return array( 'lab_forum', 'lab_topic' );
+	}
+
+	private function f18_make( string $type, int $parent_id = 0, array $args = array() ): int {
+		$id = self::factory()->post->create( array_merge( array( 'post_type' => $type, 'post_parent' => $parent_id ), $args ) );
+		( new Indexer( 0, Extractor::skip_terms() ) )->index( get_post( $id ) );
+		return $id;
+	}
+
+	private function in_docs( int $id ): bool {
+		global $wpdb;
+		return (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) . ' WHERE post_id = %d', $id ) );
+	}
+
+	/**
+	 * F18 box 1.
+	 */
+	public function test_private_forum_removes_topic_and_reply_and_publishing_restores_them() {
+		$this->forum_types();
+		$forum = $this->f18_make( 'lab_forum' );
+		$topic = $this->f18_make( 'lab_topic', $forum );
+		$reply = $this->f18_make( 'lab_reply', $topic );
+		$this->assertTrue( $this->in_docs( $reply ) );
+		Watcher::register();
+		wp_update_post( array( 'ID' => $forum, 'post_status' => 'private' ) );
+		Watcher::flush();
+		Watcher::reset();
+		$this->work();
+		$this->assertFalse( $this->in_docs( $topic ) );
+		$this->assertFalse( $this->in_docs( $reply ) );
+		wp_update_post( array( 'ID' => $forum, 'post_status' => 'publish' ) );
+		Watcher::flush();
+		Watcher::reset();
+		$this->work();
+		$this->assertTrue( $this->in_docs( $topic ) );
+		$this->assertTrue( $this->in_docs( $reply ) );
+		$this->assertSame( 0, Queue::stats()['count'] );
+	}
+
+	/**
+	 * F18 box 2.
+	 */
+	public function test_topic_password_removes_its_reply() {
+		$this->forum_types();
+		$forum = $this->f18_make( 'lab_forum' );
+		$topic = $this->f18_make( 'lab_topic', $forum );
+		$reply = $this->f18_make( 'lab_reply', $topic );
+		Watcher::register();
+		wp_update_post( array( 'ID' => $topic, 'post_password' => 'x' ) );
+		Watcher::flush();
+		Watcher::reset();
+		$this->work();
+		$this->assertFalse( $this->in_docs( $reply ) );
+	}
+
+	/**
+	 * F18 box 3: passes of 500 by ID.
+	 */
+	public function test_600_topics_are_worked_in_two_passes() {
+		global $wpdb;
+		$this->forum_types();
+		$forum  = $this->f18_make( 'lab_forum' );
+		$topics = self::factory()->post->create_many( 600, array( 'post_type' => 'lab_topic', 'post_parent' => $forum ) );
+		sort( $topics );
+		$this->assertTrue( Queue::add( Queue::DESCENDANTS, array( $forum ) ) > 0 );
+		$row = Queue::oldest( 10 )[0];
+		$this->assertSame( Queue::DESCENDANTS, $row['kind'] );
+
+		$this->assertTrue( $this->pass( $row ) );
+		$this->assertSame( 500, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'queue' ) . ' WHERE kind = 1' ) );
+		$this->assertSame( $topics[499], (int) $wpdb->get_var( 'SELECT cursor_id FROM ' . Tables::name( 'queue' ) . ' WHERE kind = 3' ) );
+		// Topics are parent types: each one has its own kind 3 row.
+		$this->assertSame( 501, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'queue' ) . ' WHERE kind = 3' ) );
+
+		$wpdb->query( 'DELETE FROM ' . Tables::name( 'queue' ) . ' WHERE kind IN (1, 3) AND object_id <> ' . $forum );
+		$row = Queue::oldest( 10 )[0];
+		$this->assertSame( $topics[499], $row['cursor_id'] );
+		$this->assertTrue( $this->pass( $row ) );
+		$this->assertSame( 100, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'queue' ) . ' WHERE kind = 1' ) );
+		$this->assertSame( 0, (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'queue' ) . ' WHERE kind = 3 AND object_id = ' . $forum ) );
+	}
+
+	private function pass( array $row ): bool {
+		$full = false;
+		return null === IndexJob::work( array( $row ), new Indexer( 0, Extractor::skip_terms() ), microtime( true ) + 20, $full );
 	}
 
 	private function set_index( string $index ): void {

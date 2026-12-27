@@ -158,7 +158,7 @@ final class IndexJob {
 	public static function work( array $rows, Indexer $indexer, float $deadline, bool &$terms_full ): ?WP_Error {
 		$post_ids = array();
 		foreach ( $rows as $row ) {
-			if ( Queue::TERM !== $row['kind'] ) {
+			if ( Queue::POST === $row['kind'] ) {
 				$post_ids[] = (int) $row['object_id'];
 			}
 		}
@@ -169,9 +169,13 @@ final class IndexJob {
 			if ( $n > 0 && microtime( true ) >= $deadline ) {
 				break;
 			}
-			$done = Queue::TERM === $row['kind']
-				? self::work_term( $row )
-				: self::work_post( $row['object_id'], $indexer, $terms_full );
+			if ( Queue::TERM === $row['kind'] ) {
+				$done = self::work_term( $row );
+			} elseif ( Queue::DESCENDANTS === $row['kind'] ) {
+				$done = self::work_children( $row );
+			} else {
+				$done = self::work_post( $row['object_id'], $indexer, $terms_full );
+			}
 			if ( is_wp_error( $done ) ) {
 				return $done;
 			}
@@ -230,7 +234,53 @@ final class IndexJob {
 		if ( count( $ids ) < self::TERM_PAGE ) {
 			return Queue::delete( Queue::TERM, $row['object_id'] );
 		}
-		return Queue::advance( $row['object_id'], max( $ids ) );
+		return Queue::advance( Queue::TERM, $row['object_id'], max( $ids ) );
+	}
+
+	/**
+	 * Turns the next page of a parent's children into post rows, and into descendants rows when they are parents too (SPEC F18).
+	 *
+	 * @param array<string, int> $row The descendants row.
+	 * @return true|WP_Error
+	 */
+	private static function work_children( array $row ) {
+		global $wpdb;
+		$previous = $wpdb->suppress_errors( true );
+		$children = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT ID, post_type FROM {$wpdb->posts} WHERE post_parent = %d AND ID > %d ORDER BY ID ASC LIMIT %d",
+				$row['object_id'],
+				$row['cursor_id'],
+				self::TERM_PAGE
+			),
+			ARRAY_A
+		);
+		$error    = $wpdb->last_error;
+		$wpdb->suppress_errors( $previous );
+		if ( '' !== $error ) {
+			return new WP_Error( 'perfsearch_db', $error );
+		}
+		$ids     = array();
+		$parents = array();
+		foreach ( (array) $children as $child ) {
+			$ids[] = (int) $child['ID'];
+			if ( in_array( $child['post_type'], Ancestors::parent_types(), true ) ) {
+				$parents[] = (int) $child['ID'];
+			}
+		}
+		$added = Queue::add_many(
+			array(
+				Queue::POST        => $ids,
+				Queue::DESCENDANTS => $parents,
+			)
+		);
+		if ( is_wp_error( $added ) ) {
+			return $added;
+		}
+		if ( count( $ids ) < self::TERM_PAGE ) {
+			return Queue::delete( Queue::DESCENDANTS, $row['object_id'] );
+		}
+		return Queue::advance( Queue::DESCENDANTS, $row['object_id'], max( $ids ) );
 	}
 
 	/**
