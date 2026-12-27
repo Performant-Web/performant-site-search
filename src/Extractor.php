@@ -133,7 +133,48 @@ final class Extractor {
 		if ( 'product' === $post->post_type && has_term( 'exclude-from-search', 'product_visibility', $post ) ) {
 			return false;
 		}
+		if ( self::has_skipped_meta( $post ) ) {
+			return false;
+		}
 		return (bool) apply_filters( 'perfsearch_index_post', true, $post );
+	}
+
+	/**
+	 * The custom field names that take a post out of the index when set (SPEC F17).
+	 *
+	 * @return string[]
+	 */
+	public static function skip_meta(): array {
+		return array_values( array_map( 'strval', (array) Settings::get()['skip_meta'] ) );
+	}
+
+	/**
+	 * Whether a listed field holds a stored value other than an empty string. Every row of the key counts.
+	 *
+	 * @param WP_Post $post The post.
+	 */
+	private static function has_skipped_meta( WP_Post $post ): bool {
+		foreach ( self::skip_meta() as $name ) {
+			$values = get_post_meta( $post->ID, $name, false );
+			foreach ( is_array( $values ) ? $values : array() as $value ) {
+				if ( '' !== $value ) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Loads the listed fields of a batch of posts in one query, so the searchable rule adds none per post.
+	 *
+	 * @param int[] $ids Post IDs.
+	 */
+	public static function prime_meta( array $ids ): void {
+		$ids = array_values( array_filter( array_map( 'intval', $ids ) ) );
+		if ( $ids && self::skip_meta() ) {
+			update_meta_cache( 'post', $ids );
+		}
 	}
 
 	/**

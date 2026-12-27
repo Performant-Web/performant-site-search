@@ -138,6 +138,13 @@ final class IndexJob {
 	 * @return WP_Error|null
 	 */
 	public static function work( array $rows, Indexer $indexer, float $deadline, bool &$terms_full ): ?WP_Error {
+		$post_ids = array();
+		foreach ( $rows as $row ) {
+			if ( Queue::TERM !== $row['kind'] ) {
+				$post_ids[] = (int) $row['object_id'];
+			}
+		}
+		Extractor::prime_meta( $post_ids );
 		foreach ( $rows as $n => $row ) {
 			if ( $n > 0 && microtime( true ) >= $deadline ) {
 				break;

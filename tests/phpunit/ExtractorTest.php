@@ -9,6 +9,7 @@ namespace Performant\SiteSearch\Tests;
 
 // phpcs:disable WordPress.Arrays.ArrayDeclarationSpacing
 
+use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Extractor;
 use WP_UnitTestCase;
 
@@ -262,5 +263,47 @@ class ExtractorTest extends WP_UnitTestCase {
 		$this->assertSame( '', Extractor::fields( $draft, array() )['comments'] );
 		remove_filter( 'comments_clauses', $count );
 		$this->assertSame( 0, $queries );
+	}
+
+	public function test_a_listed_field_with_a_value_leaves_the_post_out_and_every_row_counts() {
+		$post = self::factory()->post->create_and_get();
+		Settings::update( array( 'skip_meta' => array( 'lab_members_only' ) ) );
+		add_post_meta( $post->ID, 'lab_members_only', '', false );
+		$this->assertTrue( Extractor::is_searchable( $post ) );
+		add_post_meta( $post->ID, 'lab_members_only', '1', false );
+		$this->assertFalse( Extractor::is_searchable( $post ) );
+	}
+
+	public function test_a_field_set_to_zero_counts_as_set_and_an_unlisted_one_does_not() {
+		$post = self::factory()->post->create_and_get();
+		Settings::update( array( 'skip_meta' => array( 'lab_members_only' ) ) );
+		update_post_meta( $post->ID, 'other_key', '1' );
+		$this->assertTrue( Extractor::is_searchable( $post ) );
+		update_post_meta( $post->ID, 'lab_members_only', '0' );
+		$this->assertFalse( Extractor::is_searchable( $post ) );
+	}
+
+	public function test_a_batch_reads_the_listed_fields_in_one_query() {
+		global $wpdb;
+		Settings::update( array( 'skip_meta' => array( 'a_key', 'b_key' ) ) );
+		$ids = self::factory()->post->create_many( 100 );
+		foreach ( $ids as $id ) {
+			clean_post_cache( $id );
+		}
+		$posts = array_map( 'get_post', $ids );
+		$meta  = 0;
+		$count = static function ( $query ) use ( &$meta, $wpdb ) {
+			if ( false !== strpos( $query, $wpdb->postmeta ) ) {
+				++$meta;
+			}
+			return $query;
+		};
+		add_filter( 'query', $count );
+		Extractor::prime_meta( $ids );
+		foreach ( $posts as $post ) {
+			Extractor::is_searchable( $post );
+		}
+		remove_filter( 'query', $count );
+		$this->assertSame( 1, $meta );
 	}
 }
