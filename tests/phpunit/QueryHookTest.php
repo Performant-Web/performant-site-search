@@ -16,6 +16,7 @@ use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Jobs\BuildJob;
 use Performant\SiteSearch\Plugin;
 use Performant\SiteSearch\QueryHook;
+use Performant\SiteSearch\Rules;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use WP_Query;
@@ -556,6 +557,28 @@ class QueryHookTest extends WP_UnitTestCase {
 	private function log_rows(): array {
 		global $wpdb;
 		return $wpdb->get_results( 'SELECT * FROM ' . Tables::name( 'log' ), ARRAY_A );
+	}
+
+	public function test_synonym_search_records_the_typed_word_and_reads_rules_once() {
+		$this->counts_on();
+		$rules = Tables::name( 'rules' );
+		$count = function () use ( $rules ) {
+			return count(
+				array_filter(
+					$this->ours,
+					function ( $sql ) use ( $rules ) {
+						return false !== strpos( $sql, $rules );
+					}
+				)
+			);
+		};
+		$this->rows( '/?s=zorb' );
+		$this->assertSame( 0, $count() );
+		Rules::save( array( 'synonyms' => array( 'zorb, sourdough' ) ) );
+		$this->ours = array();
+		$this->assertSame( array( 1, 3 ), $this->rows( '/?s=zorb' ) );
+		$this->assertSame( 1, $count() );
+		$this->assertArrayHasKey( 'zorb', wp_list_pluck( $this->log_rows(), 'zero', 'query' ) );
 	}
 
 	public function test_counts_off_records_nothing() {

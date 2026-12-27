@@ -24,6 +24,7 @@ final class Searcher {
 		'swapped' => 0.4,
 		'typo1'   => 0.4,
 		'typo2'   => 0.2,
+		'synonym' => 0.8,
 	);
 
 	/**
@@ -52,7 +53,9 @@ final class Searcher {
 		// Required and phrase words match as whole words only and are never dropped as common (SPEC F8).
 		$strict = array_values( array_unique( array_merge( $parsed['required'], ...$parsed['phrases'] ) ) );
 		$loose  = array_values( array_diff( $words, $strict ) );
-		$exact  = Dictionary::exact( array_values( array_unique( array_merge( $strict, self::with_swaps( $loose ), $parsed['excluded'] ) ) ) );
+		// One statement on rules, and none unless the synonyms setting is on (SPEC F14). Synonyms are for loose words only.
+		$synonyms = Rules::synonyms_for( $loose );
+		$exact    = Dictionary::exact( array_values( array_unique( array_merge( $strict, self::with_swaps( $loose ), $parsed['excluded'], ...array_values( $synonyms ) ) ) ) );
 		if ( is_wp_error( $exact ) ) {
 			return self::failed( $exact );
 		}
@@ -75,7 +78,7 @@ final class Searcher {
 
 		$result['words']   = $kept;
 		$result['dropped'] = array_values( array_diff( $words, $kept ) );
-		$by_term           = self::collect( $kept, $exact, $partial, $typos, $strict );
+		$by_term           = self::collect( $kept, $exact, $partial, $typos, $strict, $synonyms );
 		$result['matches'] = self::describe( $by_term );
 		if ( ! array_filter( $by_term ) ) {
 			return $result;
@@ -176,9 +179,10 @@ final class Searcher {
 	 * @param array<string, array<string, array<string, int>>> $partial Partial matches by query word.
 	 * @param array<string, array<string, array<string, int>>> $typos   Typo matches by query word.
 	 * @param string[]                                         $strict  Words that match as whole words only.
+	 * @param array<string, string[]>                          $synonyms Synonym words by typed word.
 	 * @return array<string, array<int, array<string, mixed>>> Keyed by query word, in the kept words' order.
 	 */
-	private static function collect( array $kept, array $exact, array $partial, array $typos, array $strict = array() ): array {
+	private static function collect( array $kept, array $exact, array $partial, array $typos, array $strict = array(), array $synonyms = array() ): array {
 		$out = array();
 		foreach ( $kept as $word ) {
 			$terms = array();
@@ -202,6 +206,11 @@ final class Searcher {
 			foreach ( $typos[ $word ] ?? array() as $term => $row ) {
 				self::add( $terms, $term, $row, 1 === $row['typos'] ? 'typo1' : 'typo2' );
 			}
+			foreach ( $synonyms[ $word ] ?? array() as $synonym ) {
+				if ( isset( $exact[ $synonym ] ) && $exact[ $synonym ]['doc_count'] > 0 ) {
+					self::add( $terms, $synonym, $exact[ $synonym ], 'synonym' );
+				}
+			}
 			$out[ $word ] = $terms;
 		}
 		return $out;
@@ -213,7 +222,7 @@ final class Searcher {
 	 * @param array<int, array<string, mixed>> $terms Entries so far, by term_id.
 	 * @param string                           $term  The dictionary word.
 	 * @param array<string, int>               $row   term_id and doc_count.
-	 * @param string                           $kind  whole, partial, swapped, typo1 or typo2.
+	 * @param string                           $kind  whole, partial, swapped, typo1, typo2 or synonym.
 	 */
 	private static function add( array &$terms, string $term, array $row, string $kind ): void {
 		$weight = self::WEIGHTS[ $kind ];

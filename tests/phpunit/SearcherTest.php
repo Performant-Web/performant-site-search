@@ -11,6 +11,7 @@ namespace Performant\SiteSearch\Tests;
 
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
+use Performant\SiteSearch\Rules;
 use Performant\SiteSearch\Searcher;
 use Performant\SiteSearch\Tables;
 use WP_UnitTestCase;
@@ -135,6 +136,74 @@ class SearcherTest extends WP_UnitTestCase {
 		$this->state['docs']      = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'docs' ) );
 		$this->state['total_len'] = (int) $wpdb->get_var( 'SELECT SUM(len) FROM ' . Tables::name( 'docs' ) );
 		return $id;
+	}
+
+	/**
+	 * Indexes a post with a title and no body.
+	 *
+	 * @param string $title The title.
+	 */
+	private function add_titled( string $title ): int {
+		$id = $this->add_post( '' );
+		wp_update_post(
+			array(
+				'ID'         => $id,
+				'post_title' => $title,
+			)
+		);
+		( new Indexer( 0, Extractor::skip_terms() ) )->index( get_post( $id ) );
+		return $id;
+	}
+
+	private function group( array $lines ): void {
+		$saved = Rules::save( array( 'synonyms' => $lines ) );
+		$this->assertIsArray( $saved );
+	}
+
+	private function ids_of( string $text ): array {
+		$result = $this->search( $text );
+		$this->assertIsArray( $result );
+		return wp_list_pluck( $result['rows'], 'id' );
+	}
+
+	public function test_synonym_finds_post_and_is_described() {
+		$id = $this->add_titled( 'Quuxa repair' );
+		$this->assertSame( array(), $this->ids_of( 'zorb' ) );
+		$this->group( array( 'zorb, quuxa' ) );
+		$this->assertContains( $id, $this->ids_of( 'zorb' ) );
+		$result = $this->search( 'zorb' );
+		$match  = $result['matches']['zorb'][0];
+		$this->assertSame( 'quuxa', $match['term'] );
+		$this->assertSame( 'synonym', $match['kind'] );
+		$this->assertSame( 1, (int) $match['doc_count'] );
+	}
+
+	public function test_synonyms_do_not_chain() {
+		$this->add_titled( 'Quuxb hire' );
+		$this->group( array( 'zorb, quuxa', 'quuxa, quuxb' ) );
+		$this->assertSame( array(), $this->ids_of( 'zorb' ) );
+	}
+
+	public function test_required_phrase_and_left_out_words_use_no_synonym() {
+		$id = $this->add_titled( 'Quuxa repair' );
+		$this->group( array( 'zorb, quuxa' ) );
+		$this->assertSame( array(), $this->ids_of( '+zorb' ) );
+		$this->assertSame( array(), $this->ids_of( '"zorb repair"' ) );
+		$this->assertContains( $id, $this->ids_of( 'repair -zorb' ) );
+	}
+
+	public function test_synonym_not_in_dictionary_is_ignored() {
+		$this->group( array( 'zorb, zzzunknown' ) );
+		$result = $this->search( 'zorb' );
+		$this->assertSame( array(), $result['rows'] );
+		$this->assertSame( array(), $result['matches']['zorb'] );
+	}
+
+	public function test_whole_word_ranks_above_synonym() {
+		$synonym = $this->add_titled( 'Quuxa' );
+		$whole   = $this->add_titled( 'Zorb' );
+		$this->group( array( 'zorb, quuxa' ) );
+		$this->assertSame( array( $whole, $synonym ), array_slice( $this->ids_of( 'zorb' ), 0, 2 ) );
 	}
 
 	public function test_sixty_character_word_is_cut_to_forty_and_still_matches() {

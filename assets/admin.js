@@ -166,6 +166,7 @@
 		swapped: 'swapped letters',
 		typo1: 'one typo',
 		typo2: 'two typos',
+		synonym: 'synonym of',
 	};
 
 	function drawTest( data, out ) {
@@ -184,7 +185,7 @@
 			list.style.listStyle = 'disc';
 			list.style.marginLeft = '2em';
 			data.matches[ word ].forEach( function ( m ) {
-				el( 'li', m.term + ' — ' + ( kinds[ m.kind ] || m.kind ) + ' — in ' + m.doc_count + ' posts', list );
+				el( 'li', m.term + ' — ' + ( m.kind === 'synonym' ? kinds.synonym + ' ' + word : kinds[ m.kind ] || m.kind ) + ' — in ' + m.doc_count + ' posts', list );
 			} );
 		} );
 		el( 'p', 'Mode: ' + ( data.mode === 'any' ? 'any word' : 'all words' ), out );
