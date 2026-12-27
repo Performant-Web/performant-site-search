@@ -17,6 +17,7 @@ use Performant\SiteSearch\Jobs\Lock;
 use Performant\SiteSearch\Renderer;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
+use WP_Block_Type_Registry;
 use WP_UnitTestCase;
 
 /**
@@ -57,11 +58,15 @@ class RendererTest extends WP_UnitTestCase {
 				return 'counted';
 			}
 		);
+		add_shortcode( 'perf_lab_big', static fn() => str_repeat( 'é', 60000 ) );
 	}
 
 	public function tear_down() {
-		foreach ( array( 'perf_lab_note', 'perf_lab_members', 'perf_lab_http', 'perf_lab_boom', 'perf_lab_count' ) as $tag ) {
+		foreach ( array( 'perf_lab_note', 'perf_lab_members', 'perf_lab_http', 'perf_lab_boom', 'perf_lab_count', 'perf_lab_big' ) as $tag ) {
 			remove_shortcode( $tag );
+		}
+		if ( WP_Block_Type_Registry::get_instance()->is_registered( 'perf-test/dyn' ) ) {
+			unregister_block_type( 'perf-test/dyn' );
 		}
 		Lock::clear();
 		Tables::drop_all();
@@ -140,5 +145,76 @@ class RendererTest extends WP_UnitTestCase {
 		$this->content( $post );
 		Renderer::end();
 		$this->assertSame( 0, $this->counter );
+	}
+
+	private function register_dynamic_block(): void {
+		register_block_type( 'perf-test/dyn', array( 'render_callback' => static fn() => '<p>Garnet block</p>' ) );
+	}
+
+	public function test_a_listed_dynamic_block_is_drawn_at_any_depth() {
+		$this->register_dynamic_block();
+		$this->listed( array( 'perf-test/dyn' ) );
+		$post = $this->post(
+			'<!-- wp:perf-test/dyn /-->'
+			. '<!-- wp:group --><div class="wp-block-group"><!-- wp:perf-test/dyn /--></div><!-- /wp:group -->'
+		);
+		Renderer::begin( microtime( true ) + 20 );
+		$text = $this->content( $post );
+		Renderer::end();
+		$this->assertSame( 2, substr_count( $text, 'Garnet block' ) );
+	}
+
+	public function test_a_listed_static_block_and_an_unregistered_name_add_nothing() {
+		$this->listed( array( 'core/paragraph', 'perf-test/missing' ) );
+		$post = $this->post(
+			'<!-- wp:paragraph --><p>Static line</p><!-- /wp:paragraph --><!-- wp:perf-test/missing /-->'
+		);
+		Renderer::begin( microtime( true ) + 20 );
+		$text = $this->content( $post );
+		Renderer::end();
+		$this->assertSame( 1, substr_count( $text, 'Static line' ) );
+	}
+
+	public function test_a_draw_is_cut_at_exactly_50000_characters() {
+		$this->listed( array( 'perf_lab_big' ) );
+		$post = $this->post( '[perf_lab_big]' );
+		Renderer::begin( microtime( true ) + 20 );
+		$text = Renderer::text( $post );
+		Renderer::end();
+		$this->assertSame( 50000, mb_strlen( $text, 'UTF-8' ) );
+	}
+
+	public function test_a_draw_that_asks_for_a_page_sends_nothing_and_the_post_is_still_indexed() {
+		$sent = 0;
+		add_action(
+			'http_api_debug',
+			static function () use ( &$sent ) {
+				++$sent;
+			}
+		);
+		$this->listed( array( 'perf_lab_http' ) );
+		$id = self::factory()->post->create( array( 'post_content' => '[perf_lab_http]' ) );
+		State::request_build();
+		$state  = State::get();
+		$token  = Lock::take( 'build' );
+		$result = 'more';
+		for ( $i = 0; $i < 10 && 'more' === $result; $i++ ) {
+			$result = BuildJob::batch( $token, $state['build_id'], microtime( true ) + 20 );
+		}
+		Lock::free( $token );
+		$this->assertSame( 0, $sent, 'No request may leave the site while indexing.' );
+		$this->assertSame( 'ready', State::get()['index'] );
+		$this->assertContains( $id, $this->docs() );
+		$this->assertCount( 0, Events::recent( 20, 'failure' ) );
+	}
+
+	/**
+	 * Post ids in the docs table.
+	 *
+	 * @return int[]
+	 */
+	private function docs(): array {
+		global $wpdb;
+		return array_map( 'intval', $wpdb->get_col( 'SELECT post_id FROM ' . Tables::name( 'docs' ) ) );
 	}
 }

@@ -11,6 +11,7 @@ namespace Performant\SiteSearch\Tests;
 
 use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Extractor;
+use Performant\SiteSearch\Renderer;
 use WP_UnitTestCase;
 
 /**
@@ -165,6 +166,19 @@ class ExtractorTest extends WP_UnitTestCase {
 
 		$long = self::factory()->post->create_and_get( array( 'post_content' => str_repeat( 'é', 150000 ) ) );
 		$this->assertSame( 100000, mb_strlen( Extractor::fields( $long, array() )['content'], 'UTF-8' ) );
+	}
+
+	public function test_with_an_empty_list_the_content_is_v01_and_the_renderer_is_not_entered() {
+		update_option( 'perfsearch_settings', array_merge( Settings::defaults(), array( 'render' => array() ) ) );
+		add_shortcode( 'perf_extract_draw', static fn() => 'Drawn' );
+		$post = self::factory()->post->create_and_get( array( 'post_content' => '[perf_extract_draw]<p>Fresh <strong>bread</strong></p>' ) );
+		Renderer::begin( microtime( true ) + 20 );
+		$active  = Renderer::active();
+		$content = Extractor::fields( $post, array() )['content'];
+		Renderer::end();
+		remove_shortcode( 'perf_extract_draw' );
+		$this->assertFalse( $active );
+		$this->assertSame( 'Fresh bread', trim( $content ) );
 	}
 
 	public function test_the_fields_filter_is_normalized() {
