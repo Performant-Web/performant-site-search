@@ -58,6 +58,19 @@ test.describe( 'Settings → Site Search: accessibility', () => {
 		testsCli( 'wp option delete perfsearch_state' );
 	} );
 
+	test( 'the axe check can fail: an unnamed button is reported', async ( { page } ) => {
+		await page.goto( `${ SCREEN }&tab=overview` );
+		await expect( page.locator( '.wrap h1' ) ).toBeVisible();
+		await page.evaluate( () => {
+			const bad = document.createElement( 'button' );
+			bad.id = 'perfsearch-axe-selfcheck';
+			document.querySelector( '.wrap' )?.appendChild( bad );
+		} );
+		expect( ( await axeViolations( page ) ).join( '\n' ) ).toContain( 'button-name' );
+		await page.evaluate( () => document.getElementById( 'perfsearch-axe-selfcheck' )?.remove() );
+		expect( await axeViolations( page ) ).toEqual( [] );
+	} );
+
 	for ( const tab of TABS ) {
 		test( `axe-core finds no serious or critical violation on ${ tab }`, async ( { page } ) => {
 			await page.goto( `${ SCREEN }&tab=${ tab }` );
@@ -85,12 +98,9 @@ test.describe( 'Settings → Site Search: accessibility', () => {
 				expect( focusedIndex, `focus is on ${ control.name }` ).toBe( control.index );
 				await page.keyboard.press( 'Tab' );
 			}
-			// The last Tab moved focus off the last control (to the admin's own markup or the browser): no trap.
-			const stillOnLast = await page.evaluate( ( selector ) => {
-				const list = Array.from( document.querySelectorAll( `.wrap ${ selector.split( ', ' ).join( ', .wrap ' ) }` ) );
-				return list.indexOf( document.activeElement as Element );
-			}, CONTROLS );
-			expect( controls.length === 1 || stillOnLast !== controls[ controls.length - 1 ].index ).toBe( true );
+			// One more Tab past the last control must leave our page content: no trap.
+			const insideWrap = await page.evaluate( () => !! document.activeElement?.closest( '.wrap' ) );
+			expect( insideWrap, 'focus left .wrap after the last control' ).toBe( false );
 		} );
 	}
 
@@ -101,6 +111,14 @@ test.describe( 'Settings → Site Search: accessibility', () => {
 		await page.keyboard.press( 'Enter' );
 		const live = page.locator( '[data-perfsearch-live]' );
 		await expect( live ).toHaveAttribute( 'aria-live', 'polite' );
-		await expect( live ).toContainText( 'Building the index' );
+		try {
+			await expect( live ).toContainText( 'Building the index' );
+		} finally {
+			// Leave no build running for the specs after this one.
+			await expect( async () => {
+				testsCli( 'wp action-scheduler run --force' );
+				await expect( page.locator( '[data-perfsearch-notice]' ) ).toContainText( /Search is on\./, { timeout: 6000 } );
+			} ).toPass( { timeout: 90000 } );
+		}
 	} );
 } );
