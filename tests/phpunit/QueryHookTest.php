@@ -63,6 +63,7 @@ class QueryHookTest extends WP_UnitTestCase {
 		add_filter( 'query', array( $this, 'watch' ) );
 		$this->ours = array();
 		delete_option( 'perfsearch_log' );
+		Rules::reset();
 		unset( $wpdb );
 	}
 
@@ -405,6 +406,34 @@ class QueryHookTest extends WP_UnitTestCase {
 		$state = State::get();
 		$this->assertSame( 'ready', $state['index'] );
 		$this->assertSame( 1, $state['search_failures'] );
+	}
+
+	public function test_synonym_search_with_rules_dropped_is_quiet_and_sets_rules_missing() {
+		global $wpdb;
+		// The PHP error log is redirected to a temp file, so the test can read what a failed read would write there.
+		// phpcs:disable WordPress.PHP.IniSet.Risky, WordPress.WP.AlternativeFunctions
+		Rules::save( array( 'synonyms' => array( 'zorb, sourdough' ) ) );
+		$wpdb->query( 'DROP TABLE ' . Tables::name( 'rules' ) );
+		$log          = tempnam( get_temp_dir(), 'perfsearch-log' );
+		$previous_log = ini_get( 'error_log' );
+		ini_set( 'error_log', $log );
+		$shown = $wpdb->show_errors;
+		$wpdb->show_errors();
+		ob_start();
+		$rows    = $this->sorted( $this->rows( '/?s=sourdough' ) );
+		$printed = ob_get_clean();
+		$wpdb->show_errors( $shown );
+		ini_set( 'error_log', $previous_log );
+		$logged = (string) file_get_contents( $log );
+		unlink( $log );
+		// phpcs:enable WordPress.PHP.IniSet.Risky, WordPress.WP.AlternativeFunctions
+		$this->assertSame( array( 1, 3 ), $rows );
+		$this->assertStringNotContainsString( 'database error', $printed );
+		$this->assertStringNotContainsString( 'sourdough', $logged );
+		$state = State::get();
+		$this->assertTrue( $state['rules_missing'] );
+		$this->assertSame( 'ready', $state['index'] );
+		$this->assertSame( 0, $state['search_failures'] );
 	}
 
 	public function test_repeated_failures_stop_at_five() {
