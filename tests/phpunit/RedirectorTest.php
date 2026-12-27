@@ -9,9 +9,11 @@ namespace Performant\SiteSearch\Tests;
 
 // phpcs:disable WordPress.DB, WordPress.NamingConventions.PrefixAllGlobals
 
+use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\QueryHook;
 use Performant\SiteSearch\Redirector;
 use Performant\SiteSearch\Rules;
+use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use WP_Query;
 use WP_UnitTestCase;
@@ -39,7 +41,6 @@ class RedirectorTest extends WP_UnitTestCase {
 		Redirector::reset();
 		$this->sent = null;
 		Rules::save( array( 'redirects' => array( 'opening hours → /contact/' ) ) );
-		add_filter( 'perfsearch_exit_after_redirect', '__return_false' );
 		add_filter(
 			'wp_redirect',
 			function ( $location, $status ) {
@@ -53,7 +54,6 @@ class RedirectorTest extends WP_UnitTestCase {
 
 	public function tear_down() {
 		remove_all_filters( 'wp_redirect' );
-		remove_filter( 'perfsearch_exit_after_redirect', '__return_false' );
 		set_current_screen( 'front' );
 		Redirector::reset();
 		Tables::drop_all();
@@ -134,5 +134,55 @@ class RedirectorTest extends WP_UnitTestCase {
 		$this->assertSame( array( 0 ), $query->get( 'post__in' ) );
 		$this->assertEmpty( preg_grep( '/perfsearch_(docs|postings|terms|trigrams|pairs|log)/', $seen ) );
 		$this->assertEmpty( preg_grep( '/post_title LIKE/', $seen ) );
+	}
+
+	/**
+	 * REST_REQUEST cannot be undefined, so this runs alone.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_a_rest_search_is_not_redirected() {
+		define( 'REST_REQUEST', true );
+		$this->assertNull( Redirector::target( $this->main( '/?s=opening+hours' ) ) );
+	}
+
+	public function test_counts_on_a_redirected_search_add_no_row_and_an_unredirected_one_adds_one() {
+		Settings::update( array( 'log' => true ) );
+		State::write( fn() => array( 'index' => 'ready' ) );
+		add_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
+		$this->main( '/?s=opening+hours' );
+		$this->assertSame( 0, $this->log_rows() );
+		$this->main( '/?s=gardening' );
+		remove_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
+		$this->assertSame( 1, $this->log_rows() );
+	}
+
+	public function test_a_redirect_happens_while_the_index_is_building() {
+		State::write( fn() => array( 'index' => 'building' ) );
+		$this->assertSame( home_url( '/contact/' ), Redirector::target( $this->main( '/?s=opening+hours' ) ) );
+		Redirector::maybe_redirect();
+		$this->assertSame( array( home_url( '/contact/' ), 302 ), $this->sent );
+	}
+
+	public function test_a_stored_address_on_a_host_that_no_longer_validates_is_no_redirect() {
+		global $wpdb;
+		// Written straight into the table, as after the site moved domain; Rules::save() would refuse it.
+		$wpdb->update(
+			Tables::name( 'rules' ),
+			array( 'rule_value' => 'https://old-host.example/contact/' ),
+			array(
+				'kind'     => 1,
+				'rule_key' => 'opening hours',
+			)
+		);
+		$this->assertNull( Redirector::target( $this->main( '/?s=opening+hours' ) ) );
+		Redirector::maybe_redirect();
+		$this->assertNull( $this->sent );
+	}
+
+	private function log_rows(): int {
+		global $wpdb;
+		return (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . Tables::name( 'log' ) );
 	}
 }

@@ -33,13 +33,11 @@ final class Redirector {
 			return;
 		}
 		$url = self::target( $wp_query );
+		// If another plugin's wp_redirect filter makes this return false, the search goes on: the visitor gets the empty page of post__in => [0]. That is their filter's choice, and target() cannot know of it in advance.
 		if ( null === $url || ! wp_safe_redirect( $url, 302 ) ) {
 			return;
 		}
-		// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- our prefix is perfsearch_.
-		if ( apply_filters( 'perfsearch_exit_after_redirect', true ) ) {
-			exit;
-		}
+		exit;
 	}
 
 	/**
@@ -76,7 +74,8 @@ final class Redirector {
 	}
 
 	/**
-	 * A stored path becomes an address on this site.
+	 * A stored path becomes an address on this site. An address that no longer validates is no redirect:
+	 * wp_safe_redirect() would send it to the admin screen instead.
 	 *
 	 * @param string|null $stored The stored value.
 	 */
@@ -84,6 +83,7 @@ final class Redirector {
 		if ( null === $stored || '' === $stored ) {
 			return null;
 		}
-		return '/' === $stored[0] ? home_url( $stored ) : $stored;
+		$url = '/' === $stored[0] ? home_url( $stored ) : $stored;
+		return '' === wp_validate_redirect( $url, '' ) ? null : $url;
 	}
 }
