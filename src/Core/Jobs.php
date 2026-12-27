@@ -161,7 +161,12 @@ final class Jobs {
 				return;
 			}
 			foreach ( $ids as $id ) {
-				$store->delete_action( (string) $id );
+				try {
+					$store->delete_action( (string) $id );
+				} catch ( \InvalidArgumentException $e ) {
+					// Another process already deleted this row: a failed delete is ignored, uninstall goes on.
+					continue;
+				}
 			}
 		}
 	}
