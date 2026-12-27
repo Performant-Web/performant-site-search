@@ -15,6 +15,7 @@ use Performant\SiteSearch\Core\Jobs;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Queue;
+use Performant\SiteSearch\Renderer;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use Performant\SiteSearch\Tokenizer;
@@ -97,6 +98,23 @@ final class BuildJob {
 	 * @return string "more", "done", "failed" or "ended".
 	 */
 	public static function batch( string $token, string $build_id, float $deadline ): string {
+		Renderer::begin( $deadline );
+		try {
+			return self::run_batch( $token, $build_id, $deadline );
+		} finally {
+			Renderer::end();
+		}
+	}
+
+	/**
+	 * The batch inside the drawing window.
+	 *
+	 * @param string $token    The lock token.
+	 * @param string $build_id The build.
+	 * @param float  $deadline Unix time.
+	 * @return string The result.
+	 */
+	private static function run_batch( string $token, string $build_id, float $deadline ): string {
 		if ( ! Lock::heartbeat( $token ) ) {
 			return 'ended';
 		}

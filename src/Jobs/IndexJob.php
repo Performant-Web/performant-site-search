@@ -15,6 +15,7 @@ use Performant\SiteSearch\Core\Jobs;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Queue;
+use Performant\SiteSearch\Renderer;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use WP_Error;
@@ -97,6 +98,22 @@ final class IndexJob {
 	 * @return string "more", "done", "failed" or "ended".
 	 */
 	public static function batch( string $token, float $deadline ): string {
+		Renderer::begin( $deadline );
+		try {
+			return self::run_batch( $token, $deadline );
+		} finally {
+			Renderer::end();
+		}
+	}
+
+	/**
+	 * The batch inside the drawing window.
+	 *
+	 * @param string $token    The lock token.
+	 * @param float  $deadline Unix time.
+	 * @return string The result.
+	 */
+	private static function run_batch( string $token, float $deadline ): string {
 		if ( ! Lock::heartbeat( $token ) ) {
 			return 'ended';
 		}
