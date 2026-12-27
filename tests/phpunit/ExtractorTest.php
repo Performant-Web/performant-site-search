@@ -320,4 +320,98 @@ class ExtractorTest extends WP_UnitTestCase {
 		remove_filter( 'query', $count );
 		$this->assertSame( 1, $meta );
 	}
+
+	private function product_with_sku( string $title, string $sku ) {
+		$id = self::factory()->post->create( array( 'post_type' => 'product', 'post_title' => $title ) );
+		update_post_meta( $id, '_sku', $sku );
+		return get_post( $id );
+	}
+
+	private function add_variation( int $product_id, string $sku, int $order = 0, string $status = 'publish' ) {
+		$id = self::factory()->post->create(
+			array(
+				'post_type'   => 'product_variation',
+				'post_parent' => $product_id,
+				'post_status' => $status,
+				'menu_order'  => $order,
+			)
+		);
+		update_post_meta( $id, '_sku', $sku );
+		return $id;
+	}
+
+	public function test_product_sku_is_added_to_the_title_text() {
+		$this->register_product_types();
+		register_post_type( 'product_variation', array( 'public' => false ) );
+		$product = $this->product_with_sku( 'Bread knife', ' BK-100 ' );
+		$text    = Extractor::product_text( $product )['title'];
+		$this->assertSame( 'Bread knife BK-100', $text );
+		$this->assertSame( array( 'bread', 'knife', 'bk', '100' ), \Performant\SiteSearch\Tokenizer::words( $text ) );
+		$this->assertSame( 'Bread knife', $product->post_title );
+		unregister_post_type( 'product_variation' );
+	}
+
+	public function test_variation_skus_are_added_once_and_private_ones_are_not() {
+		$this->register_product_types();
+		register_post_type( 'product_variation', array( 'public' => false ) );
+		$product = $this->product_with_sku( 'Knife', 'BK-1' );
+		$this->add_variation( $product->ID, 'BK-200' );
+		$this->add_variation( $product->ID, '' );
+		$this->add_variation( $product->ID, 'BK-200' );
+		$this->add_variation( $product->ID, 'BK-1' );
+		$this->add_variation( $product->ID, 'BK-300', 0, 'private' );
+		$text = Extractor::product_text( $product )['title'];
+		$this->assertSame( 1, substr_count( $text, 'BK-200' ) );
+		$this->assertSame( 'Knife BK-1 BK-200', $text );
+		$this->assertStringNotContainsString( 'BK-300', $text );
+		unregister_post_type( 'product_variation' );
+	}
+
+	public function test_only_the_first_50_variations_by_menu_order_then_id_are_added() {
+		$this->register_product_types();
+		register_post_type( 'product_variation', array( 'public' => false ) );
+		$product = $this->product_with_sku( 'Knife', '' );
+		for ( $i = 1; $i <= 55; $i++ ) {
+			$this->add_variation( $product->ID, sprintf( 'V-%02d', $i ), 100 - $i );
+		}
+		$words = explode( ' ', Extractor::product_text( $product )['title'] );
+		array_shift( $words );
+		$this->assertCount( 50, $words );
+		$this->assertContains( 'V-55', $words );
+		$this->assertContains( 'V-06', $words );
+		$this->assertNotContains( 'V-05', $words );
+		$this->assertSame( 'V-55', $words[0] );
+		unregister_post_type( 'product_variation' );
+	}
+
+	public function test_attribute_terms_and_custom_values_join_the_terms_within_the_cap() {
+		$this->register_product_types();
+		register_taxonomy( 'pa_material', 'product', array( 'public' => true ) );
+		$product = $this->product_with_sku( 'Knife', '' );
+		wp_set_object_terms( $product->ID, array( 'Stainless' ), 'pa_material' );
+		update_post_meta(
+			$product->ID,
+			'_product_attributes',
+			array(
+				'pa_material' => array( 'name' => 'pa_material', 'is_taxonomy' => 1, 'value' => '' ),
+				'colour'      => array( 'name' => 'Colour', 'is_taxonomy' => 0, 'value' => 'Red | Blue |' ),
+				'gone'        => array( 'name' => 'pa_gone', 'is_taxonomy' => 1, 'value' => '' ),
+			)
+		);
+		$this->assertSame( array( 'Stainless', 'Red', 'Blue' ), Extractor::product_text( $product )['terms'] );
+		$this->assertSame( array( 'Stainless' ), Extractor::product_text( $product, 1 )['terms'] );
+		$this->assertSame( array(), Extractor::product_text( $product, 0 )['terms'] );
+		update_post_meta( $product->ID, '_product_attributes', 'junk' );
+		$this->assertSame( array(), Extractor::product_text( $product )['terms'] );
+		unregister_taxonomy( 'pa_material' );
+	}
+
+	public function test_a_hidden_product_gives_no_fields_and_a_post_is_unchanged() {
+		$this->register_product_types();
+		$product = $this->product_with_sku( 'Knife', 'BK-9' );
+		wp_set_object_terms( $product->ID, array( 'exclude-from-search' ), 'product_visibility' );
+		$this->assertFalse( Extractor::is_searchable( $product ) );
+		$post = self::factory()->post->create_and_get( array( 'post_title' => 'Plain' ) );
+		$this->assertSame( 'Plain', Extractor::fields( $post, array() )['title'] );
+	}
 }
