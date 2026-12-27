@@ -37,6 +37,11 @@ final class QueryHook {
 		}
 		// The request's "s" arrives slashed; a quote typed for a phrase must reach the parser as a quote.
 		$text = wp_unslash( $text );
+		// F15: a redirected search is not searched, not counted and reads no index table.
+		if ( null !== Redirector::target( $query ) ) {
+			self::apply( $query, array() );
+			return;
+		}
 		if ( ! self::wanted( $query, $text ) ) {
 			return;
 		}
