@@ -44,4 +44,36 @@ class WeightsTest extends WP_UnitTestCase {
 		$this->assertSame( 'perfsearch_bad_type', Weights::validate( array( 'type_weights' => array( 'nope' => 2 ) ) )->get_error_code() );
 		$this->assertInstanceOf( WP_Error::class, Weights::validate( array( 'recency' => 'wild' ) ) );
 	}
+
+	public function test_names_are_cleaned_and_sorted() {
+		$clean = Weights::validate_names(
+			array(
+				'render'    => "gallery\n\n  audio \ngallery\n",
+				'skip_meta' => array( 'b_key', 'a-key', 'b_key' ),
+				'comments'  => '1',
+			)
+		);
+		$this->assertSame( array( 'audio', 'gallery' ), $clean['render'] );
+		$this->assertSame( array( 'a-key', 'b_key' ), $clean['skip_meta'] );
+		$this->assertTrue( $clean['comments'] );
+	}
+
+	public function test_too_many_names_are_refused() {
+		foreach ( array( 'render', 'skip_meta' ) as $key ) {
+			$e = Weights::validate_names( array( $key => implode( "\n", array_map( static fn( $i ) => 'n' . $i, range( 1, 21 ) ) ) ) );
+			$this->assertSame( 'perfsearch_too_many_names', $e->get_error_code() );
+			$this->assertSame( $key, $e->get_error_data()['field'] );
+		}
+		$this->assertIsArray( Weights::validate_names( array( 'render' => implode( "\n", range( 1, 20 ) ) ) ) );
+	}
+
+	public function test_bad_meta_keys_are_refused_with_the_line() {
+		$e = Weights::validate_names( array( 'skip_meta' => 'bad name!' ) );
+		$this->assertSame( 'perfsearch_bad_meta_key', $e->get_error_code() );
+		$this->assertSame( 1, $e->get_error_data()['line'] );
+		$e = Weights::validate_names( array( 'skip_meta' => "ok\n" . str_repeat( 'a', 61 ) ) );
+		$this->assertSame( 2, $e->get_error_data()['line'] );
+		$this->assertIsArray( Weights::validate_names( array( 'skip_meta' => str_repeat( 'a', 60 ) ) ) );
+		$this->assertIsArray( Weights::validate_names( array( 'render' => 'any thing!' ) ) );
+	}
 }

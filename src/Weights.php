@@ -23,6 +23,8 @@ final class Weights {
 		'comments' => 1,
 	);
 
+	const MAX_NAMES = 20;
+
 	const RECENCY = array(
 		'off'    => 0.0,
 		'mild'   => 0.25,
@@ -96,6 +98,81 @@ final class Weights {
 			'type_weights' => $types,
 			'recency'      => $recency,
 		);
+	}
+
+	/**
+	 * Cleans the three settings that change what the index holds: comments, render and skip_meta (SPEC F10, F11, F17).
+	 *
+	 * Only the keys given come back. Lists arrive as an array or as text with one name per line.
+	 *
+	 * @param array<string, mixed> $input Any of comments, render, skip_meta.
+	 * @return array<string, mixed>|WP_Error The clean values, or a 400 error naming the field.
+	 */
+	public static function validate_names( array $input ) {
+		$clean = array();
+		if ( array_key_exists( 'comments', $input ) ) {
+			$clean['comments'] = (bool) $input['comments'];
+		}
+		foreach ( array( 'render', 'skip_meta' ) as $key ) {
+			if ( ! array_key_exists( $key, $input ) ) {
+				continue;
+			}
+			$names = self::names( $input[ $key ] );
+			if ( count( $names ) > self::MAX_NAMES ) {
+				return self::bad( 'perfsearch_too_many_names', $key, 'List at most 20 names.' );
+			}
+			if ( 'skip_meta' === $key ) {
+				foreach ( $names as $line => $name ) {
+					if ( ! preg_match( '/^[A-Za-z0-9_-]{1,60}$/', $name ) ) {
+						$error = self::bad( 'perfsearch_bad_meta_key', $key, 'A custom field name is letters, digits, _ and -, up to 60 characters.' );
+						$error->add_data(
+							array_merge(
+								(array) $error->get_error_data(),
+								array( 'line' => $line + 1 )
+							)
+						);
+						return $error;
+					}
+				}
+			}
+			$names = array_values( array_unique( $names ) );
+			sort( $names, SORT_STRING );
+			$clean[ $key ] = $names;
+		}
+		return $clean;
+	}
+
+	/**
+	 * Whether cleaned values differ from what is stored.
+	 *
+	 * @param array<string, mixed> $clean Output of validate_names().
+	 */
+	public static function names_changed( array $clean ): bool {
+		$stored = Settings::get();
+		foreach ( $clean as $key => $value ) {
+			if ( $stored[ $key ] !== $value ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Trimmed, non-empty names in order.
+	 *
+	 * @param mixed $value Text or array.
+	 * @return array<int, string>
+	 */
+	private static function names( $value ): array {
+		$lines = is_array( $value ) ? array_values( $value ) : preg_split( '/\R/', (string) $value );
+		$out   = array();
+		foreach ( (array) $lines as $line ) {
+			$name = is_scalar( $line ) ? trim( sanitize_text_field( (string) $line ) ) : '';
+			if ( '' !== $name ) {
+				$out[] = $name;
+			}
+		}
+		return $out;
 	}
 
 	/**

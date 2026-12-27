@@ -30,3 +30,13 @@ test( 'weighting content over title reorders a search', async ( { admin, page } 
 	expect( text.indexOf( 'Garden notes' ) ).toBeGreaterThanOrEqual( 0 );
 	expect( text.indexOf( 'Garden notes' ) ).toBeLessThan( text.indexOf( 'Leeks' ) );
 } );
+
+// F10, F1: ticking "Search comments" asks for a confirmation, then starts a build.
+test( 'searching comments asks to rebuild, then builds', async ( { admin, page } ) => {
+	await admin.visitAdminPage( 'options-general.php', 'page=performant-site-search&tab=ranking' );
+	await page.getByLabel( 'Search comments' ).check();
+	await page.getByRole( 'button', { name: 'Save changes' } ).click();
+	await expect( page.getByText( 'Saving will rebuild the index.' ) ).toBeVisible();
+	await page.getByRole( 'button', { name: 'Save and rebuild' } ).click();
+	await expect( page.getByText( /build|building|rebuild/i ).first() ).toBeVisible();
+} );
