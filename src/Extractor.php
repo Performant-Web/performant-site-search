@@ -136,6 +136,9 @@ final class Extractor {
 		if ( self::has_skipped_meta( $post ) ) {
 			return false;
 		}
+		if ( ! Ancestors::visible( $post ) ) {
+			return false;
+		}
 		return (bool) apply_filters( 'perfsearch_index_post', true, $post );
 	}
 

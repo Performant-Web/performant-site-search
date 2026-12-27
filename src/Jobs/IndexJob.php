@@ -10,6 +10,7 @@ namespace Performant\SiteSearch\Jobs;
 // The posts' term links, read in bounded batches; values go through prepare().
 // phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
+use Performant\SiteSearch\Ancestors;
 use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Core\Jobs;
 use Performant\SiteSearch\Extractor;
@@ -162,6 +163,8 @@ final class IndexJob {
 			}
 		}
 		Extractor::prime_meta( $post_ids );
+		_prime_post_caches( $post_ids, false, false );
+		Ancestors::prime( array_filter( array_map( 'get_post', $post_ids ) ) );
 		foreach ( $rows as $n => $row ) {
 			if ( $n > 0 && microtime( true ) >= $deadline ) {
 				break;
