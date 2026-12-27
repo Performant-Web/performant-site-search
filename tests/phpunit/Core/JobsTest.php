@@ -165,24 +165,28 @@ class JobsTest extends WP_UnitTestCase {
 		$this->assertSame( 'boom', Jobs::status( 'x' )['last_error']['text'] );
 		$this->assertFalse( wp_next_scheduled( 'perfsearch_job_x' ) );
 	}
-
 	/**
 	 * With no runner named, the loaded one is chosen; the tear_down puts WP-Cron back.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
 	 */
 	public function test_with_no_runner_named_the_loaded_one_is_chosen() {
-		if ( ! function_exists( 'as_schedule_single_action' ) || ! did_action( 'action_scheduler_init' ) ) {
-			$this->markTestSkipped( 'Action Scheduler is not loaded.' );
-		}
+		$this->load_action_scheduler();
 		Jobs::use_runner( null );
 		Jobs::register( 'x', array( 'callback' => '__return_false' ) );
 		Jobs::start( 'x' );
 		$this->assertNotFalse( as_next_scheduled_action( 'perfsearch_job_x', array(), 'perfsearch' ) );
 	}
 
+	/**
+	 * Runs in its own process, as Action Scheduler is loaded only for it.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
 	public function test_action_scheduler() {
-		if ( ! function_exists( 'as_schedule_single_action' ) || ! did_action( 'action_scheduler_init' ) ) {
-			$this->markTestSkipped( 'Action Scheduler (WooCommerce) is not loaded.' );
-		}
+		$this->load_action_scheduler();
 		Jobs::use_runner( 'action-scheduler' );
 		Jobs::register( 'x', array( 'callback' => '__return_false' ) );
 		$this->assertTrue( Jobs::start( 'x' ) );
@@ -196,11 +200,15 @@ class JobsTest extends WP_UnitTestCase {
 		$this->assertCount( 0, as_get_scheduled_actions( $query, 'ids' ) );
 	}
 
+	/**
+	 * Runs in its own process, as Action Scheduler is loaded only for it.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
 	public function test_unschedule_all_leaves_no_action_scheduler_group_of_ours() {
 		global $wpdb;
-		if ( ! function_exists( 'as_schedule_single_action' ) || ! did_action( 'action_scheduler_init' ) ) {
-			$this->markTestSkipped( 'Action Scheduler (WooCommerce) is not loaded.' );
-		}
+		$this->load_action_scheduler();
 		Jobs::use_runner( 'action-scheduler' );
 		Jobs::register( 'x', array( 'callback' => '__return_false' ) );
 		$this->assertTrue( Jobs::start( 'x' ) );
@@ -213,12 +221,44 @@ class JobsTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Another process may delete a row between our query and our delete; Action Scheduler throws, uninstall goes on.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_unschedule_all_goes_on_when_one_delete_throws() {
+		$this->load_action_scheduler();
+		Jobs::use_runner( 'action-scheduler' );
+		$store = \ActionScheduler::store();
+		$ids   = array();
+		for ( $i = 0; $i < 3; $i++ ) {
+			$ids[] = as_schedule_single_action( time() + 3600, 'perfsearch_job_x', array( $i ), Jobs::GROUP );
+			$store->mark_complete( $ids[ $i ] );
+		}
+		// After the first delete, "another process" removes the other rows: our next delete_action() throws.
+		global $wpdb;
+		add_action(
+			'action_scheduler_deleted_action',
+			static function ( $deleted ) use ( $wpdb, $ids ) {
+				$others = array_diff( $ids, array( (int) $deleted ) );
+				$wpdb->query( "DELETE FROM {$wpdb->prefix}actionscheduler_actions WHERE action_id IN (" . implode( ',', array_map( 'intval', $others ) ) . ')' );
+			}
+		);
+
+		Jobs::unschedule_all();
+
+		$this->assertSame( array(), $this->our_actions() );
+		$this->assertSame( 0, $this->our_group_count() );
+	}
+
+	/**
 	 * A run in progress keeps its row and our group (the docblock of Jobs::forget_group).
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
 	 */
 	public function test_unschedule_all_keeps_the_in_progress_row_and_its_group() {
-		if ( ! function_exists( 'as_schedule_single_action' ) || ! did_action( 'action_scheduler_init' ) ) {
-			$this->markTestSkipped( 'Action Scheduler (WooCommerce) is not loaded.' );
-		}
+		$this->load_action_scheduler();
 		Jobs::use_runner( 'action-scheduler' );
 		Jobs::register( 'x', array( 'callback' => '__return_false' ) );
 		$store = \ActionScheduler::store();
@@ -237,10 +277,14 @@ class JobsTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $this->our_group_count() );
 	}
 
+	/**
+	 * Nothing in progress: the rows and our group go.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
 	public function test_unschedule_all_removes_our_rows_and_group_when_nothing_is_in_progress() {
-		if ( ! function_exists( 'as_schedule_single_action' ) || ! did_action( 'action_scheduler_init' ) ) {
-			$this->markTestSkipped( 'Action Scheduler (WooCommerce) is not loaded.' );
-		}
+		$this->load_action_scheduler();
 		Jobs::use_runner( 'action-scheduler' );
 		Jobs::register( 'x', array( 'callback' => '__return_false' ) );
 		$store = \ActionScheduler::store();
@@ -252,6 +296,29 @@ class JobsTest extends WP_UnitTestCase {
 
 		$this->assertSame( array(), $this->our_actions() );
 		$this->assertSame( 0, $this->our_group_count() );
+	}
+
+	/**
+	 * Loads Action Scheduler (the dev image's plugin) for a test run in its own process, so the other tests keep WP-Cron.
+	 */
+	private function load_action_scheduler(): void {
+		$file = WP_PLUGIN_DIR . '/action-scheduler/action-scheduler.php';
+		if ( ! file_exists( $file ) ) {
+			$this->fail( 'Action Scheduler is not installed at ' . $file );
+		}
+		require_once $file;
+		\ActionScheduler_Versions::initialize_latest_version();
+		\ActionScheduler::init( $file );
+		// The table store, as a migrated site has it: the hybrid store ignores a row that is already gone, so it never throws.
+		$instance = new \ReflectionProperty( \ActionScheduler_Store::class, 'store' );
+		$instance->setAccessible( true );
+		$instance->setValue( null, new \ActionScheduler_DBStore() );
+		\ActionScheduler::store()->init();
+		\ActionScheduler::logger()->init();
+		\ActionScheduler::runner()->init();
+		do_action( 'action_scheduler_init' ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+		( new \ActionScheduler_StoreSchema() )->register_tables( true );
+		( new \ActionScheduler_LoggerSchema() )->register_tables( true );
 	}
 
 	/**
