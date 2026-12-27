@@ -37,6 +37,8 @@ final class Settings {
 			'skip_meta'           => array(),
 			'type_weights'        => array(),
 			'recency'             => 'off',
+			'synonyms'            => false,
+			'redirects'           => false,
 		);
 	}
 

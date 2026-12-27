@@ -91,6 +91,13 @@ final class Rest {
 			)
 		);
 		Routes::route(
+			'/rules',
+			array(
+				'methods'  => WP_REST_Server::CREATABLE,
+				'callback' => array( self::class, 'rules' ),
+			)
+		);
+		Routes::route(
 			'/log/clear',
 			array(
 				'methods'  => WP_REST_Server::CREATABLE,
@@ -225,6 +232,23 @@ final class Rest {
 			}
 		}
 		$result = self::save_ranking( $input );
+		return is_wp_error( $result ) ? $result : new WP_REST_Response( $result, 200 );
+	}
+
+	/**
+	 * POST /rules: saves the synonym groups and redirects given; a kind not given stays (SPEC F14, F15).
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function rules( WP_REST_Request $request ) {
+		$input = array();
+		foreach ( array( 'synonyms', 'redirects' ) as $key ) {
+			if ( null !== $request->get_param( $key ) ) {
+				$input[ $key ] = $request->get_param( $key );
+			}
+		}
+		$result = Rules::save( $input );
 		return is_wp_error( $result ) ? $result : new WP_REST_Response( $result, 200 );
 	}
 

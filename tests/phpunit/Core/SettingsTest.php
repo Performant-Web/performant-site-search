@@ -50,6 +50,8 @@ class SettingsTest extends WP_UnitTestCase {
 				'skip_meta'           => array(),
 				'type_weights'        => array(),
 				'recency'             => 'off',
+				'synonyms'            => false,
+				'redirects'           => false,
 			),
 			$got
 		);
