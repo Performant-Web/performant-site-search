@@ -12,6 +12,7 @@ namespace Performant\SiteSearch\Tests\Admin;
 use Performant\SiteSearch\Admin\Screen;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
+use Performant\SiteSearch\Rules;
 use Performant\SiteSearch\State;
 use Performant\SiteSearch\Tables;
 use WP_UnitTestCase;
@@ -226,8 +227,17 @@ class ScreenTest extends WP_UnitTestCase {
 		$this->assertLessThanOrEqual( 12, $count );
 	}
 
+	/**
+	 * SPEC §10 "any tab": the Rules tab counts with data in it, so one synonym group and one redirect are saved first.
+	 */
 	public function test_every_tab_has_the_diagnostics_textarea_within_the_budget() {
-		foreach ( array( 'overview', 'searches', 'settings', 'ranking' ) as $tab ) {
+		Rules::save(
+			array(
+				'synonyms'  => array( 'car, automobile' ),
+				'redirects' => array( 'opening hours → /contact/' ),
+			)
+		);
+		foreach ( array( 'overview', 'searches', 'settings', 'ranking', 'rules' ) as $tab ) {
 			$_GET['tab'] = $tab;
 			$count       = 0;
 			remove_all_filters( 'query' );

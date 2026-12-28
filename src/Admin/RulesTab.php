@@ -31,9 +31,10 @@ final class RulesTab {
 			echo '<div class="notice notice-error inline" role="alert"><p>' . esc_html( (string) $result['message'] ) . '</p></div>';
 		}
 
-		$groups    = Rules::groups();
+		$lists     = Rules::listed();
+		$groups    = $lists['groups'];
 		$redirects = array();
-		foreach ( Rules::redirects() as $words => $address ) {
+		foreach ( $lists['redirects'] as $words => $address ) {
 			$redirects[] = $words . ' → ' . $address;
 		}
 		$values = array(
