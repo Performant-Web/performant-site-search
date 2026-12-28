@@ -187,4 +187,14 @@ class LabTest extends WP_UnitTestCase {
 		$this->assertTrue( is_post_type_hierarchical( 'lab_forum' ) );
 		$this->assertFalse( is_post_type_hierarchical( 'lab_topic' ) );
 	}
+
+	public function test_forum_types_switch_names_the_lab_types_until_off() {
+		$this->assertSame( array( 'topic', 'reply' ), Lab::ancestor_types( array( 'topic', 'reply' ) ) );
+		$this->assertSame( array( 'forum', 'topic' ), Lab::parent_types( array( 'forum', 'topic' ) ) );
+		Lab::set( 'forum_types', true );
+		$this->assertSame( array( 'lab_topic', 'lab_reply' ), Lab::ancestor_types( array( 'topic', 'reply' ) ) );
+		$this->assertSame( array( 'lab_forum', 'lab_topic' ), Lab::parent_types( array( 'forum', 'topic' ) ) );
+		Lab::off();
+		$this->assertSame( array( 'topic', 'reply' ), Lab::ancestor_types( array( 'topic', 'reply' ) ) );
+	}
 }
