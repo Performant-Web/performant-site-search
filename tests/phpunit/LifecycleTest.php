@@ -22,6 +22,8 @@ use Performant\SiteSearch\Tokenizer;
 use WP_Query;
 use WP_UnitTestCase;
 
+require_once dirname( __DIR__ ) . '/fixtures/search/create.php';
+
 /**
  * Each test pins one acceptance row of the Lifecycle issue.
  */
@@ -173,6 +175,97 @@ class LifecycleTest extends WP_UnitTestCase {
 		$state = State::get();
 		$this->assertSame( 'ready', $state['index'] );
 		$this->assertSame( Tokenizer::VERSION, $state['tokenizer'] );
+	}
+
+	/**
+	 * Rows (lab fixture row numbers) of the main query's posts for a URL.
+	 *
+	 * @param array<int, int> $ids Row => post ID.
+	 * @param string          $url The URL.
+	 * @return array<int, int|string>
+	 */
+	private function rows( array $ids, string $url ): array {
+		$this->go_to( $url );
+		global $wp_query;
+		$flip = array_flip( $ids );
+		return array_map( fn( $p ) => $flip[ $p->ID ] ?? $p->post_title, $wp_query->posts );
+	}
+
+	/**
+	 * A v0.1 database, upgraded and rebuilt, still answers the v0.1 searches (SPEC §12 v0.2).
+	 */
+	public function test_upgraded_v01_database_answers_the_v01_searches() {
+		$ids = perfsearch_lab_create_fixture();
+		$this->make_v01_database();
+		Lifecycle::maybe_upgrade();
+		$tries = 0;
+		do {
+			BuildJob::run( microtime( true ) + 60 );
+			++$tries;
+		} while ( $tries < 20 && 'ready' !== State::get()['index'] );
+		wp_cache_flush();
+		$this->assertSame( 'ready', State::get()['index'] );
+
+		add_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
+		try {
+			$this->assertSame( array( 1, 3 ), $this->rows( $ids, '/?s=sourdough' ) );
+			$this->assertSame( array( 1, 3 ), $this->rows( $ids, '/?s=sourdouhg' ) );
+			$brea = $this->rows( $ids, '/?s=brea' );
+			$this->assertEqualsCanonicalizing( array( 1, 2, 5 ), $brea );
+			$this->assertNotContains( 11, $brea );
+			$this->assertSame( array( 2 ), $this->rows( $ids, '/?s=bananna+bread' ) );
+			$this->assertSame( array( 3, 7 ), $this->rows( $ids, '/?s=bakery&post_type=page' ) );
+			$tagged = $this->rows( $ids, '/?s=bread&tag=baking' );
+			$this->assertEqualsCanonicalizing( array( 1, 2 ), $tagged );
+			$this->assertNotContains( 5, $tagged );
+			$this->assertSame( array( 6 ), $this->rows( $ids, '/?s=-bread+soup' ) );
+		} finally {
+			remove_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
+		}
+	}
+
+	/**
+	 * Each site of a network upgrades on its own request, not on another site's.
+	 *
+	 * @group ms-required
+	 */
+	public function test_each_network_site_upgrades_on_its_own() {
+		if ( ! is_multisite() ) {
+			$this->markTestSkipped( 'Multisite only.' );
+		}
+		$this->temp_filters_off();
+		$a = self::factory()->blog->create();
+		$b = self::factory()->blog->create();
+		try {
+			foreach ( array( $a, $b ) as $site ) {
+				switch_to_blog( $site );
+				Tables::drop_all();
+				$this->make_v01_database();
+				wp_cache_flush();
+				restore_current_blog();
+			}
+
+			switch_to_blog( $a );
+			Lifecycle::maybe_upgrade();
+			wp_cache_flush();
+			$this->assertSame( '2', get_option( 'perfsearch_db_version' ) );
+			$this->assertSame( array(), Tables::missing() );
+			restore_current_blog();
+
+			switch_to_blog( $b );
+			$this->assertSame( '1', get_option( 'perfsearch_db_version' ) );
+			$this->assertEqualsCanonicalizing( array( 'pairs', 'rules' ), Tables::missing() );
+			$this->assertNotContains( 'lang', $this->columns( 'docs' ) );
+			Lifecycle::maybe_upgrade();
+			wp_cache_flush();
+			$this->assertSame( '2', get_option( 'perfsearch_db_version' ) );
+			$this->assertSame( array(), Tables::missing() );
+			restore_current_blog();
+		} finally {
+			while ( ms_is_switched() ) {
+				restore_current_blog();
+			}
+		}
 	}
 
 	public function test_migration_2_twice_is_harmless_and_requests_one_build() {
