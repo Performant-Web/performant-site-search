@@ -109,6 +109,29 @@ final class Rules {
 	}
 
 	/**
+	 * The Rules tab's two lists in one statement: the synonym groups in order, and the redirects, key => address.
+	 * One read, so the tab stays within the screen's query budget (SPEC §10).
+	 *
+	 * @return array{groups: string[], redirects: array<string, string>}
+	 */
+	public static function listed(): array {
+		global $wpdb;
+		$found = $wpdb->get_results( $wpdb->prepare( 'SELECT kind, rule_key, rule_value FROM ' . Tables::name( 'rules' ) . ' WHERE kind IN ( %d, %d ) ORDER BY kind, rule_key', self::GROUP, self::REDIRECT ), ARRAY_A ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$out   = array(
+			'groups'    => array(),
+			'redirects' => array(),
+		);
+		foreach ( (array) $found as $row ) {
+			if ( self::GROUP === (int) $row['kind'] ) {
+				$out['groups'][] = (string) $row['rule_value'];
+			} else {
+				$out['redirects'][ (string) $row['rule_key'] ] = (string) $row['rule_value'];
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * For each given word, the other words of its groups. One statement; none when no synonym exists.
 	 *
 	 * @param string[] $words Tokenized query words.

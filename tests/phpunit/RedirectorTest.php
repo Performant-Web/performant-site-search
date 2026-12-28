@@ -160,6 +160,27 @@ class RedirectorTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $this->log_rows() );
 	}
 
+	/**
+	 * SPEC §10 v0.2: a redirected search costs one query of ours, the rules read, and then the redirect.
+	 */
+	public function test_a_redirected_search_reads_the_rules_once() {
+		Redirector::reset();
+		wp_cache_flush();
+		$seen = array();
+		add_filter(
+			'query',
+			function ( $sql ) use ( &$seen ) {
+				$seen[] = $sql;
+				return $sql;
+			}
+		);
+		$target = Redirector::target( $this->main( '/?s=opening+hours' ) );
+		$ours   = preg_grep( '/perfsearch_/', $seen );
+		$this->assertSame( home_url( '/contact/' ), $target );
+		$this->assertCount( 1, $ours );
+		$this->assertStringContainsString( 'perfsearch_rules', reset( $ours ) );
+	}
+
 	public function test_a_redirect_happens_while_the_index_is_building() {
 		State::write( fn() => array( 'index' => 'building' ) );
 		$this->assertSame( home_url( '/contact/' ), Redirector::target( $this->main( '/?s=opening+hours' ) ) );
