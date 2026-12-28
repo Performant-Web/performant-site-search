@@ -60,6 +60,8 @@ namespace Performant\SiteSearch\Lab {
 			add_action( 'init', array( self::class, 'register_post_types' ) );
 			self::register_shortcodes();
 			add_filter( 'query', array( self::class, 'filter_query' ), 0 );
+			add_filter( 'perfsearch_ancestor_types', array( self::class, 'ancestor_types' ) );
+			add_filter( 'perfsearch_parent_types', array( self::class, 'parent_types' ) );
 			self::load_offset();
 		}
 
@@ -89,6 +91,26 @@ namespace Performant\SiteSearch\Lab {
 					)
 				);
 			}
+		}
+
+		/**
+		 * The F18 `perfsearch_ancestor_types` filter: the lab's topics and replies while `forum_types` is on.
+		 *
+		 * @param mixed $types The types so far.
+		 * @return mixed
+		 */
+		public static function ancestor_types( $types ) {
+			return empty( self::settings()['forum_types'] ) ? $types : array( 'lab_topic', 'lab_reply' );
+		}
+
+		/**
+		 * The F18 `perfsearch_parent_types` filter: the lab's forums and topics while `forum_types` is on.
+		 *
+		 * @param mixed $types The types so far.
+		 * @return mixed
+		 */
+		public static function parent_types( $types ) {
+			return empty( self::settings()['forum_types'] ) ? $types : array( 'lab_forum', 'lab_topic' );
 		}
 
 		/** The v0.2 lab's shortcodes. */
@@ -123,7 +145,7 @@ namespace Performant\SiteSearch\Lab {
 		/**
 		 * Sets one switch.
 		 *
-		 * @param string $key   fail, fatal_after, heartbeats or clock.
+		 * @param string $key   fail, fatal_after, heartbeats, clock or forum_types.
 		 * @param mixed  $value The new value.
 		 */
 		public static function set( string $key, $value ): void {
@@ -300,6 +322,20 @@ namespace Performant\SiteSearch\Lab {
 				\WP_CLI::error( 'Could not date that post.' );
 			}
 			\WP_CLI::success( 'Dated post ' . $args[0] . ' ' . $args[1] . '.' );
+		}
+
+		/**
+		 * Makes the F18 filters name the lab's forum types (on) or leaves them alone (off).
+		 *
+		 * @subcommand forum-types
+		 * @param array<int, string> $args on or off.
+		 */
+		public function forum_types( array $args ): void {
+			if ( ! in_array( $args[0] ?? '', array( 'on', 'off' ), true ) ) {
+				\WP_CLI::error( 'Expected on or off.' );
+			}
+			Lab::set( 'forum_types', 'on' === $args[0] );
+			\WP_CLI::success( 'Forum types ' . $args[0] . '.' );
 		}
 
 		/** Clears every switch. */
