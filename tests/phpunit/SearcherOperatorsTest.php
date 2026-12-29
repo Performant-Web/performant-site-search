@@ -7,6 +7,7 @@
 
 namespace Performant\SiteSearch\Tests;
 
+use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Searcher;
@@ -84,6 +85,22 @@ class SearcherOperatorsTest extends WP_UnitTestCase {
 		$this->assertSame( array( 1 ), $this->rows( "\u{201C}red fox\u{201D}" ) );
 		$this->assertSame( array( 2 ), $this->rows( 'red fox scarf' ) );
 		$this->assertSame( $this->rows( 'red' ), $this->rows( '"red"' ) );
+	}
+
+	public function test_phrases_off_search_the_plain_words_and_keep_operators() {
+		Settings::update( array( 'phrases' => false ) );
+		$this->assertSame( $this->rows( 'fox red' ), $this->rows( '"fox red"' ) );
+		$this->assertSame( array( 1, 2 ), $this->sorted( '"fox red"' ) );
+		$this->assertSame( array( 1, 2 ), $this->sorted( '+red hound' ) );
+		$this->assertSame( array( 1 ), $this->rows( '-scarf fox' ) );
+		Settings::update( array( 'phrases' => true ) );
+		$this->assertSame( array( 2 ), $this->rows( '"fox red"' ) );
+	}
+
+	private function sorted( string $text ): array {
+		$rows = $this->rows( $text );
+		sort( $rows );
+		return $rows;
 	}
 
 	public function test_or_lists_all_words_first() {

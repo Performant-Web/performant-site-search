@@ -9,6 +9,7 @@ namespace Performant\SiteSearch\Tests;
 
 // phpcs:disable WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing
 
+use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Pairs;
@@ -146,6 +147,23 @@ class IndexerTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $this->rowcount( 'pairs', 'post_id = ' . $post->ID . ' AND pair = ' . Pairs::hash( 'red', 'fox' ) ) );
 		$this->assertTrue( $this->indexer()->remove( $post->ID ) );
 		$this->assertSame( 0, $this->rowcount( 'pairs', 'post_id = ' . $post->ID ) );
+	}
+
+	public function test_phrases_off_writes_no_pairs_and_clearing_keeps_postings() {
+		$kept = $this->post( 'Red fox', 'A red fox crossed the road.' );
+		$this->indexer()->index( $kept );
+		$this->assertSame( 1, $this->rowcount( 'pairs', 'post_id = ' . $kept->ID . ' AND pair = ' . Pairs::hash( 'red', 'fox' ) ) );
+		$docs     = $this->rowcount( 'docs' );
+		$postings = $this->rowcount( 'postings' );
+		Settings::update( array( 'phrases' => false ) );
+		Pairs::clear();
+		$this->assertSame( 0, $this->rowcount( 'pairs' ) );
+		$this->assertSame( $docs, $this->rowcount( 'docs' ) );
+		$this->assertSame( $postings, $this->rowcount( 'postings' ) );
+		$other = $this->post( 'Blue fox', 'A blue fox crossed the road.' );
+		$this->indexer()->index( $other );
+		$this->assertSame( 0, $this->rowcount( 'pairs' ) );
+		Settings::update( array( 'phrases' => true ) );
 	}
 
 	public function test_pairs_are_capped_at_3000() {

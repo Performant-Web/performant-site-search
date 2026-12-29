@@ -113,6 +113,9 @@ final class Weights {
 		if ( array_key_exists( 'comments', $input ) ) {
 			$clean['comments'] = (bool) $input['comments'];
 		}
+		if ( array_key_exists( 'phrases', $input ) ) {
+			$clean['phrases'] = (bool) $input['phrases'];
+		}
 		foreach ( array( 'render', 'skip_meta' ) as $key ) {
 			if ( ! array_key_exists( $key, $input ) ) {
 				continue;
@@ -150,6 +153,10 @@ final class Weights {
 	public static function names_changed( array $clean ): bool {
 		$stored = Settings::get();
 		foreach ( $clean as $key => $value ) {
+			// Turning phrase search off empties `pairs` at once; only turning it on needs a build (SPEC F8).
+			if ( 'phrases' === $key && ! $value ) {
+				continue;
+			}
 			if ( $stored[ $key ] !== $value ) {
 				return true;
 			}

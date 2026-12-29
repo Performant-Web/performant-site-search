@@ -68,6 +68,13 @@ final class RankingTab {
 			checked( $comments, true, false ),
 			esc_html__( 'Search comments', 'performant-site-search' )
 		);
+		$phrases = array_key_exists( 'phrases', $values ) ? (bool) $values['phrases'] : (bool) $stored['phrases'];
+		printf(
+			'<p><label><input type="checkbox" name="phrases" value="1"%s> %s</label><br><span class="description">%s</span></p>',
+			checked( $phrases, true, false ),
+			esc_html__( 'Phrase search in quotes', 'performant-site-search' ),
+			esc_html__( 'Untick to save space: the phrase index is emptied at once, and a quoted phrase is searched as its plain words.', 'performant-site-search' )
+		);
 		$areas = array(
 			'render'    => array(
 				__( 'Draw these when indexing', 'performant-site-search' ),

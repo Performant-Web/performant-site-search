@@ -142,6 +142,7 @@ The index holds words from published posts that any visitor can already read, in
 * The Ranking tab has "Search comments", "Draw these when indexing" and "Leave out posts that have these custom fields"; saving a change asks for a rebuild first (SPEC §8 F10, F11, F17).
 * The Rules tab has "Synonyms" (one group a line) and "Redirects" (search words → address), saved by one form (SPEC §8 F14, F15).
 * Phrases in quotes, +word, -word and OR now work in the search and in "Test a search".
+* New setting "Phrase search in quotes" (Ranking tab, on by default). Turn it off to empty the phrase index and save space.
 * The rules are stored and checked: synonym groups and search redirects can be saved through the REST route (SPEC §8 F14, F15). Synonyms and redirects apply to the site's search (F14, F15): a search whose words match a redirect goes to its address.
 * A redirect whose stored address is no longer on this site (after a domain change) is not followed: the visitor gets the search results as usual (SPEC §8 F15).
 * Updating from the first version adds the new index columns and tables, then rebuilds the index; until it ends WordPress's own search answers. Uninstall keeps the search counts and rules only when asked (SPEC §14).

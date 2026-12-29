@@ -86,7 +86,7 @@ final class Indexer {
 			$fields[ $key ] = Tokenizer::words( $text );
 		}
 		$words = $this->count_words( $fields );
-		$pairs = Pairs::for_fields( $fields, array_keys( $words['tf'] ) );
+		$pairs = Pairs::enabled() ? Pairs::for_fields( $fields, array_keys( $words['tf'] ) ) : array();
 		return $this->guarded(
 			function () use ( $post, $post_id, $words, $pairs ) {
 				$result = array(

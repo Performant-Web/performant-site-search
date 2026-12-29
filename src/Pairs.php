@@ -7,6 +7,8 @@
 
 namespace Performant\SiteSearch;
 
+use Performant\SiteSearch\Core\Settings;
+
 // Our own tables: names come from Tables::name(), every value goes through prepare() or an integer cast.
 // phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 
@@ -87,6 +89,21 @@ final class Pairs {
 			}
 			self::run( 'INSERT INTO ' . Tables::name( 'pairs' ) . ' (pair, post_id) VALUES ' . implode( ', ', $values ) );
 		}
+	}
+
+	/**
+	 * Empties the table, as when phrase search is turned off. A missing table is not an error here.
+	 */
+	public static function clear(): void {
+		global $wpdb;
+		$wpdb->query( 'DELETE FROM ' . Tables::name( 'pairs' ) ); // Not TRUNCATE: it would end a transaction. Table optimised by the next build.
+	}
+
+	/**
+	 * Whether phrase search is on (SPEC F8).
+	 */
+	public static function enabled(): bool {
+		return (bool) Settings::get()['phrases'];
 	}
 
 	/**

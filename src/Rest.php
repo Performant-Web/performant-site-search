@@ -226,7 +226,7 @@ final class Rest {
 	 */
 	public static function ranking( WP_REST_Request $request ) {
 		$input = array();
-		foreach ( array( 'weights', 'type_weights', 'recency', 'comments', 'render', 'skip_meta' ) as $key ) {
+		foreach ( array( 'weights', 'type_weights', 'recency', 'comments', 'phrases', 'render', 'skip_meta' ) as $key ) {
 			if ( null !== $request->get_param( $key ) ) {
 				$input[ $key ] = $request->get_param( $key );
 			}
@@ -264,7 +264,7 @@ final class Rest {
 		if ( isset( $input['weights'] ) && is_array( $input['weights'] ) ) {
 			$input['weights'] = array_merge( $current['weights'], $input['weights'] );
 		}
-		$clean = Weights::validate( array_merge( $current, array_diff_key( $input, array_flip( array( 'comments', 'render', 'skip_meta' ) ) ) ) );
+		$clean = Weights::validate( array_merge( $current, array_diff_key( $input, array_flip( array( 'comments', 'phrases', 'render', 'skip_meta' ) ) ) ) );
 		if ( is_wp_error( $clean ) ) {
 			return $clean;
 		}
@@ -274,6 +274,9 @@ final class Rest {
 		}
 		$rebuild = Weights::names_changed( $names );
 		Settings::update( $clean + $names );
+		if ( isset( $names['phrases'] ) && ! $names['phrases'] ) {
+			Pairs::clear();
+		}
 		$started = false;
 		if ( $rebuild ) {
 			$id = BuildJob::request();
@@ -285,6 +288,7 @@ final class Rest {
 		$saved = Settings::get();
 		return Weights::get() + array(
 			'comments'      => (bool) $saved['comments'],
+			'phrases'       => (bool) $saved['phrases'],
 			'render'        => $saved['render'],
 			'skip_meta'     => $saved['skip_meta'],
 			'build_started' => $started,
@@ -380,20 +384,21 @@ final class Rest {
 		}
 		return new WP_REST_Response(
 			array(
-				'words'    => $result['words'],
-				'dropped'  => $result['dropped'],
-				'required' => $result['required'],
-				'excluded' => $result['excluded'],
-				'phrases'  => array_map(
+				'words'       => $result['words'],
+				'dropped'     => $result['dropped'],
+				'required'    => $result['required'],
+				'excluded'    => $result['excluded'],
+				'phrases_off' => ! Pairs::enabled(),
+				'phrases'     => array_map(
 					static function ( $words ) {
 						return implode( ' ', $words );
 					},
 					$result['phrases']
 				),
-				'matches'  => $result['matches'],
-				'mode'     => $result['mode'],
-				'total'    => $result['total'],
-				'rows'     => self::rows( $result['rows'] ),
+				'matches'     => $result['matches'],
+				'mode'        => $result['mode'],
+				'total'       => $result['total'],
+				'rows'        => self::rows( $result['rows'] ),
 			),
 			200
 		);
