@@ -198,6 +198,14 @@ class LifecycleTest extends WP_UnitTestCase {
 		$ids = perfsearch_lab_create_fixture();
 		$this->make_v01_database();
 		Lifecycle::maybe_upgrade();
+		// Self-check: while the rebuild is pending, a v0.1 index must not answer. WordPress's own search answers instead, and it has no typo matching.
+		add_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
+		try {
+			$this->assertNotSame( 'ready', State::get()['index'] );
+			$this->assertSame( array(), $this->rows( $ids, '/?s=sourdouhg' ) );
+		} finally {
+			remove_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
+		}
 		$tries = 0;
 		do {
 			BuildJob::run( microtime( true ) + 60 );
