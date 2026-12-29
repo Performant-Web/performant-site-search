@@ -147,6 +147,7 @@ The index holds words from published posts that any visitor can already read, in
 * Updating from the first version adds the new index columns and tables, then rebuilds the index; until it ends WordPress's own search answers. Uninstall keeps the search counts and rules only when asked (SPEC §14).
 * Multisite: a new site gets its own tables and index, a deleted site loses them, and a site that existed before network activation is set up on first use (SPEC §11).
 * Activation creates the index tables and starts the first build, with no notice and no outside request; deactivating stops the background jobs and keeps everything; deleting the plugin removes its tables, settings and jobs, keeping settings and counts only when asked (SPEC §14).
+* When a multilingual plugin's functions are available, they give a post's language and a search's language by default; a filter of the site's own still wins (SPEC §8 F16).
 * Copy diagnostics at the foot of the screen and a Performant Site Search section in Site Health → Info: states and sizes, never a search text (SPEC §8 F6, CORE C8).
 * Search counts: when switched on, each search of the site's search page adds to a per-day count of its words, with no IP, user, cookie or time of day; plus the privacy-policy text (SPEC §8 F5).
 * Searches tab: the most searched texts and those that found nothing for the last 7, 30 or 90 days, and Clear counts (SPEC §8 F5).
