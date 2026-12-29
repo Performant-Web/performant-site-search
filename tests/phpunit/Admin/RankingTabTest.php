@@ -115,22 +115,6 @@ class RankingTabTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'These are the default weights.', $html );
 	}
 
-	public function test_a_bad_nonce_or_a_subscriber_changes_nothing() {
-		try {
-			$this->post( $this->form( array( 'recency' => 'mild' ) ), 'other' );
-		} catch ( \WPDieException $e ) {
-			unset( $e );
-		}
-		$this->assertSame( 'off', Settings::get()['recency'] );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
-		try {
-			$this->post( $this->form( array( 'recency' => 'mild' ) ) );
-		} catch ( \WPDieException $e ) {
-			unset( $e );
-		}
-		$this->assertSame( 'off', Settings::get()['recency'] );
-	}
-
 	public function test_the_tab_runs_twelve_queries_or_fewer() {
 		$count = 0;
 		add_filter(
@@ -186,14 +170,31 @@ class RankingTabTest extends WP_UnitTestCase {
 		$this->assertSame( 'building', State::get()['index'] );
 	}
 
-	public function test_a_bad_nonce_changes_nothing() {
+	/**
+	 * Posts and asserts the request stopped in wp_die. Only WPDieException counts,
+	 * so a request that fails for some other reason still fails the test.
+	 *
+	 * @param array  $post  The form fields.
+	 * @param string $nonce The nonce action to sign with.
+	 */
+	private function assert_refused( array $post, string $nonce = 'perfsearch_ranking' ): void {
+		$refused = false;
+		try {
+			$this->post( $post, $nonce );
+		} catch ( \WPDieException $e ) {
+			$refused = true;
+		}
+		$this->assertTrue( $refused, 'The request should stop in wp_die.' );
+	}
+
+	public function test_a_bad_nonce_or_a_subscriber_leaves_phrases_on() {
 		$form = $this->form();
 		unset( $form['phrases'] );
-		try {
-			$this->post( $form, 'wrong' );
-		} catch ( \Throwable $e ) {
-			unset( $e );
-		}
+		$this->assert_refused( $form, 'wrong' );
+		$this->assertTrue( Settings::get()['phrases'] );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assert_refused( $form );
 		$this->assertTrue( Settings::get()['phrases'] );
 	}
 

@@ -89,11 +89,14 @@ class SearcherOperatorsTest extends WP_UnitTestCase {
 
 	public function test_phrases_off_search_the_plain_words_and_keep_operators() {
 		Settings::update( array( 'phrases' => false ) );
-		$this->assertSame( $this->rows( 'fox red' ), $this->rows( '"fox red"' ) );
-		$this->assertSame( array( 1, 2 ), $this->sorted( '"fox red"' ) );
-		$this->assertSame( array( 1, 2 ), $this->sorted( '+red hound' ) );
-		$this->assertSame( array( 1 ), $this->rows( '-scarf fox' ) );
-		Settings::update( array( 'phrases' => true ) );
+		try {
+			$this->assertSame( $this->rows( 'fox red' ), $this->rows( '"fox red"' ) );
+			$this->assertSame( array( 1, 2 ), $this->sorted( '"fox red"' ) );
+			$this->assertSame( array( 1, 2 ), $this->sorted( '+red hound' ) );
+			$this->assertSame( array( 1 ), $this->rows( '-scarf fox' ) );
+		} finally {
+			Settings::update( array( 'phrases' => true ) );
+		}
 		$this->assertSame( array( 2 ), $this->rows( '"fox red"' ) );
 	}
 

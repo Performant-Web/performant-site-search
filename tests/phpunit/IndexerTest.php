@@ -156,14 +156,17 @@ class IndexerTest extends WP_UnitTestCase {
 		$docs     = $this->rowcount( 'docs' );
 		$postings = $this->rowcount( 'postings' );
 		Settings::update( array( 'phrases' => false ) );
-		Pairs::clear();
-		$this->assertSame( 0, $this->rowcount( 'pairs' ) );
-		$this->assertSame( $docs, $this->rowcount( 'docs' ) );
-		$this->assertSame( $postings, $this->rowcount( 'postings' ) );
-		$other = $this->post( 'Blue fox', 'A blue fox crossed the road.' );
-		$this->indexer()->index( $other );
-		$this->assertSame( 0, $this->rowcount( 'pairs' ) );
-		Settings::update( array( 'phrases' => true ) );
+		try {
+			Pairs::clear();
+			$this->assertSame( 0, $this->rowcount( 'pairs' ) );
+			$this->assertSame( $docs, $this->rowcount( 'docs' ) );
+			$this->assertSame( $postings, $this->rowcount( 'postings' ) );
+			$other = $this->post( 'Blue fox', 'A blue fox crossed the road.' );
+			$this->indexer()->index( $other );
+			$this->assertSame( 0, $this->rowcount( 'pairs' ) );
+		} finally {
+			Settings::update( array( 'phrases' => true ) );
+		}
 	}
 
 	public function test_pairs_are_capped_at_3000() {

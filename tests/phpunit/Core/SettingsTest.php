@@ -92,6 +92,7 @@ class SettingsTest extends WP_UnitTestCase {
 					'comments' => 9,
 				),
 				'recency'      => 'strong',
+				'phrases'      => false,
 			)
 		);
 		update_option( 'perfsearch_db_version', 1 );
