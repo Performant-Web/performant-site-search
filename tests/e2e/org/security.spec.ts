@@ -18,13 +18,15 @@ const ROUTES: { method: 'GET' | 'POST'; path: string; query?: Record< string, st
 	{ method: 'POST', path: '/performant-search/v1/jobs/cancel' },
 	{ method: 'POST', path: '/performant-search/v1/settings', data: { keep_data: true, post_types: [ 'post' ] } },
 	{ method: 'POST', path: '/performant-search/v1/ranking', data: { recency: 'off' } }, // added by #184 (the Ranking tab's form)
+	{ method: 'POST', path: '/performant-search/v1/rules', data: { synonyms: 'couch sofa' } }, // added by #223 (F14, F15)
 	{ method: 'POST', path: '/performant-search/v1/log/clear' }, // added by #115/#117 (the Searches tab's Clear counts)
 	{ method: 'GET', path: '/performant-search/v1/test', query: { q: 'bread' } },
 ];
 const REST: string[] = [ NAMESPACE_INDEX, ...ROUTES.map( ( route ) => route.path ) ];
 const AJAX: string[] = [];
-// The Settings tab's form (nonce action perfsearch_settings) and the Ranking tab's form (perfsearch_ranking, added by #184).
-const ADMIN_POST: string[] = [ 'admin_post_perfsearch_ranking', 'admin_post_perfsearch_settings' ];
+// The Settings tab's form (nonce action perfsearch_settings), the Ranking tab's form (perfsearch_ranking, added by #184)
+// and the Rules tab's form (perfsearch_rules, added by #223).
+const ADMIN_POST: string[] = [ 'admin_post_perfsearch_ranking', 'admin_post_perfsearch_rules', 'admin_post_perfsearch_settings' ];
 
 const SUBSCRIBER = { username: 'perfsearch_subscriber', password: 'Sub-scriber-1-pass!' };
 
@@ -33,12 +35,17 @@ type Route = ( typeof ROUTES )[ number ];
 
 /** Everything of ours that a refused request must not have changed. */
 function ourState(): string {
-	return wpCli( 'option get perfsearch_settings --format=json' ) + wpCli( 'option get perfsearch_state --format=json' );
+	return (
+		wpCli( 'option get perfsearch_settings --format=json' ) +
+		wpCli( 'option get perfsearch_state --format=json' ) +
+		wpCli( 'db query "SELECT kind, COUNT(*) FROM wp_perfsearch_rules GROUP BY kind" --skip-column-names' )
+	);
 }
 
 const FORMS = {
 	settings: { action: 'perfsearch_settings', tab: 'settings', 'post_types[]': 'post', keep_data: '1', confirm: '1' },
 	ranking: { action: 'perfsearch_ranking', tab: 'ranking', recency: 'mild' },
+	rules: { action: 'perfsearch_rules', tab: 'rules', synonyms: 'couch sofa' },
 } as const;
 
 /** A tab's form post, as it would save. Anonymous users have no admin-post hook (400). */
@@ -90,6 +97,8 @@ wpTest.describe( 'Org pain suite: our entry points', () => {
 			const subscriberFormNonce = ( ( await formProbe.json() ) as Probe ).nonce;
 			const rankingProbe = await subscriberPage.request.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=perfsearch_ranking' );
 			const subscriberRankingNonce = ( ( await rankingProbe.json() ) as Probe ).nonce;
+			const rulesProbe = await subscriberPage.request.get( '/wp-admin/admin-ajax.php?action=e2e_security_probe&nonce_for=perfsearch_rules' );
+			const subscriberRulesNonce = ( ( await rulesProbe.json() ) as Probe ).nonce;
 
 			const before = ourState();
 			for ( const route of ROUTES ) {
@@ -104,7 +113,7 @@ wpTest.describe( 'Org pain suite: our entry points', () => {
 					expect( [ 401, 403 ], `${ what } is refused (got ${ response.status() })` ).toContain( response.status() );
 				}
 			}
-			for ( const [ form, nonce ] of [ [ 'settings', subscriberFormNonce ], [ 'ranking', subscriberRankingNonce ] ] as const ) {
+			for ( const [ form, nonce ] of [ [ 'settings', subscriberFormNonce ], [ 'ranking', subscriberRankingNonce ], [ 'rules', subscriberRulesNonce ] ] as const ) {
 				const formRefused = [
 					[ `the ${ form } form as anonymous`, await sendForm( anonymous, form, 'anything' ) ],
 					[ `the ${ form } form as a subscriber, with their own valid nonce`, await sendForm( subscriberPage.request, form, nonce ) ],
