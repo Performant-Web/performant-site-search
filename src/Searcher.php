@@ -39,8 +39,12 @@ final class Searcher {
 	public static function search( string $text, array $post_types, array $state, string $language = '' ) {
 		$result = self::empty_result();
 		$parsed = QueryParser::parse( $text );
-		$words  = array_slice( $parsed['words'], 0, self::MAX_WORDS );
-		$docs   = (int) ( $state['docs'] ?? 0 );
+		if ( ! Pairs::enabled() ) {
+			// Phrase search is off: a quoted phrase is searched as its plain words (SPEC F8).
+			$parsed['phrases'] = array();
+		}
+		$words = array_slice( $parsed['words'], 0, self::MAX_WORDS );
+		$docs  = (int) ( $state['docs'] ?? 0 );
 
 		$result['required'] = $parsed['required'];
 		$result['excluded'] = $parsed['excluded'];

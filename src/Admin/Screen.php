@@ -298,6 +298,7 @@ final class Screen {
 				'type_weights' => (array) ( $post['type_weights'] ?? array() ),
 				'recency'      => $post['recency'] ?? 'off',
 				'comments'     => ! empty( $post['comments'] ),
+				'phrases'      => ! empty( $post['phrases'] ),
 				'render'       => (string) ( $post['render'] ?? '' ),
 				'skip_meta'    => (string) ( $post['skip_meta'] ?? '' ),
 			);

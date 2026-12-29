@@ -175,7 +175,9 @@
 		el( 'p', 'Required: ' + ( data.required.length ? data.required.join( ', ' ) : 'none' ), out );
 		el( 'p', 'Left out: ' + ( data.excluded.length ? data.excluded.join( ', ' ) : 'none' ), out );
 		el( 'p', 'Phrases: ' + ( data.phrases.length ? data.phrases.join( ', ' ) : 'none' ), out );
-		if ( data.phrases.length ) {
+		if ( data.phrases_off ) {
+			el( 'p', 'Phrase search is off.', out );
+		} else if ( data.phrases.length ) {
 			el( 'p', 'Phrases are checked by word pairs.', out );
 		}
 		el( 'p', 'Common words dropped: ' + ( data.dropped.length ? data.dropped.join( ', ' ) : 'none' ), out );

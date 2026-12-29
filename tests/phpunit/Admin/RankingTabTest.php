@@ -66,6 +66,7 @@ class RankingTabTest extends WP_UnitTestCase {
 				'weights'      => array( 'title' => '5', 'excerpt' => '2', 'terms' => '2', 'content' => '1', 'comments' => '1' ),
 				'type_weights' => array(),
 				'recency'      => 'off',
+				'phrases'      => '1',
 			),
 			$changes
 		);
@@ -164,6 +165,36 @@ class RankingTabTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'A custom field name is letters', $html );
 		$this->assertMatchesRegularExpression( '/<textarea[^>]*name="skip_meta"[^>]*aria-invalid="true"/', $html );
 		$this->assertSame( array(), Settings::get()['skip_meta'] );
+	}
+
+	public function test_phrases_is_ticked_by_default() {
+		$this->assertMatchesRegularExpression( '/name="phrases" value="1" checked/', $this->visit() );
+	}
+
+	public function test_unticking_phrases_saves_without_a_build_and_ticking_asks_first() {
+		$form = $this->form();
+		unset( $form['phrases'] );
+		$this->post( $form );
+		$this->assertFalse( Settings::get()['phrases'] );
+		$this->assertSame( 'ready', State::get()['index'] );
+
+		$html = $this->post( $this->form() );
+		$this->assertStringContainsString( 'Save and rebuild', $html );
+		$this->assertFalse( Settings::get()['phrases'] );
+		$this->post( $this->form( array( 'confirm' => '1' ) ) );
+		$this->assertTrue( Settings::get()['phrases'] );
+		$this->assertSame( 'building', State::get()['index'] );
+	}
+
+	public function test_a_bad_nonce_changes_nothing() {
+		$form = $this->form();
+		unset( $form['phrases'] );
+		try {
+			$this->post( $form, 'wrong' );
+		} catch ( \Throwable $e ) {
+			unset( $e );
+		}
+		$this->assertTrue( Settings::get()['phrases'] );
 	}
 
 	public function test_reset_leaves_the_index_settings_alone() {

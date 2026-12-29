@@ -33,6 +33,7 @@ final class Settings {
 				'comments' => 1,
 			),
 			'comments'            => false,
+			'phrases'             => true,
 			'render'              => array(),
 			'skip_meta'           => array(),
 			'type_weights'        => array(),
