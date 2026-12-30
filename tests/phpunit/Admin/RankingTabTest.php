@@ -198,6 +198,16 @@ class RankingTabTest extends WP_UnitTestCase {
 		$this->assertTrue( Settings::get()['phrases'] );
 	}
 
+	public function test_a_bad_nonce_or_a_subscriber_leaves_recency_off() {
+		$form = $this->form( array( 'recency' => 'mild' ) );
+		$this->assert_refused( $form, 'wrong' );
+		$this->assertSame( 'off', Settings::get()['recency'] );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$this->assert_refused( $form );
+		$this->assertSame( 'off', Settings::get()['recency'] );
+	}
+
 	public function test_reset_leaves_the_index_settings_alone() {
 		Settings::update( array( 'comments' => true, 'render' => array( 'a' ), 'skip_meta' => array( 'k' ) ) );
 		$this->post( array( 'reset' => '1' ) );
