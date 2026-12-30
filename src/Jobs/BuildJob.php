@@ -191,9 +191,11 @@ final class BuildJob {
 		$types = Extractor::indexed_types();
 		$total = 0;
 		if ( $types ) {
-			$marks = implode( ',', array_fill( 0, count( $types ), '%s' ) );
-			$sql   = "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type IN ($marks) AND post_status = 'publish' AND post_password = ''";
-			$total = (int) $wpdb->get_var( $wpdb->prepare( $sql, $types ) );
+			$marks    = implode( ',', array_fill( 0, count( $types ), '%s' ) );
+			$statuses = Ancestors::public_statuses();
+			$smarks   = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
+			$sql      = "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_type IN ($marks) AND post_status IN ($smarks) AND post_password = ''";
+			$total    = (int) $wpdb->get_var( $wpdb->prepare( $sql, array_merge( $types, $statuses ) ) );
 		}
 		$saved = self::put(
 			$build_id,
@@ -266,16 +268,18 @@ final class BuildJob {
 		if ( ! $types ) {
 			return array();
 		}
-		$marks = implode( ',', array_fill( 0, count( $types ), '%s' ) );
-		$args  = $types;
-		$below = '';
+		$marks    = implode( ',', array_fill( 0, count( $types ), '%s' ) );
+		$statuses = Ancestors::public_statuses();
+		$smarks   = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
+		$args     = array_merge( $types, $statuses );
+		$below    = '';
 		if ( null !== $cursor ) {
 			$below  = 'AND ID < %d';
 			$args[] = (int) $cursor;
 		}
 		$args[]   = self::BATCH;
 		$previous = $wpdb->suppress_errors( true );
-		$ids      = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type IN ($marks) AND post_status = 'publish' AND post_password = '' $below ORDER BY ID DESC LIMIT %d", $args ) );
+		$ids      = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_type IN ($marks) AND post_status IN ($smarks) AND post_password = '' $below ORDER BY ID DESC LIMIT %d", $args ) );
 		$error    = $wpdb->last_error;
 		$wpdb->suppress_errors( $previous );
 		return '' !== $error ? new WP_Error( 'perfsearch_db', $error ) : array_map( 'intval', $ids );

@@ -9,6 +9,7 @@ namespace Performant\SiteSearch\Tests;
 
 // phpcs:disable WordPress.Arrays.ArrayDeclarationSpacing
 
+use Performant\SiteSearch\Ancestors;
 use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Renderer;
@@ -68,6 +69,12 @@ class ExtractorTest extends WP_UnitTestCase {
 			unregister_post_type( 'product' );
 			$this->registered_products = false;
 		}
+		Ancestors::force_bbpress( null );
+		foreach ( array( 'forum', 'topic', 'reply' ) as $type ) {
+			unregister_post_type( $type );
+		}
+		global $wp_post_statuses;
+		unset( $wp_post_statuses['closed'] );
 		unregister_post_type( 'lab_recipe' );
 		unregister_post_type( 'lab_note' );
 		remove_all_filters( 'perfsearch_index_post' );
@@ -413,5 +420,47 @@ class ExtractorTest extends WP_UnitTestCase {
 		$this->assertFalse( Extractor::is_searchable( $product ) );
 		$post = self::factory()->post->create_and_get( array( 'post_title' => 'Plain' ) );
 		$this->assertSame( 'Plain', Extractor::fields( $post, array() )['title'] );
+	}
+
+	private function bbpress( bool $active ): void {
+		foreach ( array( 'forum', 'topic', 'reply' ) as $type ) {
+			register_post_type(
+				$type,
+				array(
+					'public'              => true,
+					'exclude_from_search' => true,
+				)
+			);
+		}
+		register_post_status( 'closed', array( 'public' => true ) );
+		Ancestors::force_bbpress( $active );
+	}
+
+	public function test_bbpress_types_are_eligible_only_when_active() {
+		$this->bbpress( true );
+		$types = Extractor::eligible_types();
+		$this->assertContains( 'topic', $types );
+		$this->assertContains( 'reply', $types );
+		$this->assertNotContains( 'forum', $types );
+		Ancestors::force_bbpress( false );
+		$types = Extractor::eligible_types();
+		$this->assertSame( array(), array_intersect( $types, array( 'forum', 'topic', 'reply' ) ) );
+	}
+
+	public function test_a_closed_topic_is_searchable_with_bbpress_but_a_closed_post_is_not() {
+		$this->bbpress( true );
+		$forum = self::factory()->post->create( array( 'post_type' => 'forum' ) );
+		$topic = self::factory()->post->create_and_get(
+			array(
+				'post_type'   => 'topic',
+				'post_status' => 'closed',
+				'post_parent' => $forum,
+			)
+		);
+		$this->assertTrue( Extractor::is_searchable( $topic ) );
+		$post = self::factory()->post->create_and_get( array( 'post_status' => 'closed' ) );
+		$this->assertFalse( Extractor::is_searchable( $post ) );
+		Ancestors::force_bbpress( false );
+		$this->assertFalse( Extractor::is_searchable( $post ) );
 	}
 }

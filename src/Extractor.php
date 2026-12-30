@@ -33,6 +33,14 @@ final class Extractor {
 				$types[] = (string) $slug;
 			}
 		}
+		if ( Ancestors::bbpress_active() ) {
+			foreach ( array( 'topic', 'reply' ) as $slug ) {
+				$type = get_post_type_object( $slug );
+				if ( $type && is_post_type_viewable( $type ) && ! in_array( $slug, $types, true ) ) {
+					$types[] = $slug;
+				}
+			}
+		}
 		sort( $types, SORT_STRING );
 		return $types;
 	}
@@ -125,7 +133,7 @@ final class Extractor {
 	 */
 	public static function is_searchable( WP_Post $post ): bool {
 		if ( ! in_array( $post->post_type, self::indexed_types(), true )
-			|| 'publish' !== $post->post_status
+			|| ! Ancestors::status_is_public( $post->post_type, $post->post_status )
 			|| '' !== $post->post_password ) {
 			return false;
 		}

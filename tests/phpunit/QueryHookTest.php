@@ -9,6 +9,7 @@ namespace Performant\SiteSearch\Tests;
 
 // phpcs:disable WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing
 
+use Performant\SiteSearch\Ancestors;
 use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Core\Settings;
 use Performant\SiteSearch\Extractor;
@@ -68,6 +69,12 @@ class QueryHookTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
+		Ancestors::force_bbpress( null );
+		foreach ( array( 'forum', 'topic', 'reply' ) as $type ) {
+			unregister_post_type( $type );
+		}
+		global $wp_post_statuses;
+		unset( $wp_post_statuses['closed'] );
 		remove_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
 		remove_filter( 'query', array( $this, 'watch' ) );
 		Tables::drop_all();
@@ -775,5 +782,38 @@ class QueryHookTest extends WP_UnitTestCase {
 		$this->assertSame( array( 4 ), $this->rows( '/?s=tomatoes' ) );
 		remove_filter( 'perfsearch_query_language', $fr );
 		$this->assertSame( array( 3, 7, 12 ), $this->rows( '/?s=bakery' ) );
+	}
+
+	private function bbpress_topic(): int {
+		foreach ( array( 'forum', 'topic', 'reply' ) as $type ) {
+			register_post_type( $type, array( 'public' => true, 'exclude_from_search' => true ) );
+		}
+		register_post_status( 'closed', array( 'public' => true ) );
+		Ancestors::force_bbpress( true );
+		$forum = self::factory()->post->create( array( 'post_type' => 'forum' ) );
+		$topic = self::factory()->post->create(
+			array(
+				'post_type'   => 'topic',
+				'post_status' => 'closed',
+				'post_parent' => $forum,
+				'post_title'  => 'Zymurgy closed topic',
+			)
+		);
+		( new Indexer( 0, Extractor::skip_terms() ) )->index( get_post( $topic ) );
+		$this->set_state( array( 'types' => array( 'post', 'page', 'lab_recipe', 'topic', 'reply' ) ) );
+		return $topic;
+	}
+
+	public function test_a_closed_topic_is_found_with_bbpress() {
+		$topic = $this->bbpress_topic();
+		$this->go_to( '/?s=zymurgy' );
+		global $wp_query;
+		$this->assertSame( array( $topic ), wp_list_pluck( $wp_query->posts, 'ID' ) );
+	}
+
+	public function test_without_bbpress_the_status_stays_publish() {
+		$this->go_to( '/?s=sourdough' );
+		global $wp_query;
+		$this->assertSame( 'publish', $wp_query->get( 'post_status' ) );
 	}
 }
