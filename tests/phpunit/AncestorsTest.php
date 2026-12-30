@@ -27,6 +27,8 @@ class AncestorsTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
+		remove_all_filters( 'perfsearch_public_statuses' );
+		$this->unbbpress();
 		remove_filter( 'perfsearch_ancestor_types', array( $this, 'checked' ) );
 		remove_filter( 'perfsearch_parent_types', array( $this, 'parents' ) );
 		Ancestors::reset();
@@ -127,5 +129,69 @@ class AncestorsTest extends WP_UnitTestCase {
 			$this->assertTrue( Ancestors::visible( $reply ) );
 		}
 		$this->assertSame( $before, $wpdb->num_queries );
+	}
+
+	/**
+	 * Registers bbPress's types and its closed and hidden statuses, and forces bbPress on.
+	 */
+	private function bbpress(): void {
+		foreach ( array( 'forum', 'topic', 'reply' ) as $type ) {
+			register_post_type(
+				$type,
+				array(
+					'public'              => true,
+					'exclude_from_search' => true,
+				)
+			);
+		}
+		register_post_status( 'closed', array( 'public' => true ) );
+		register_post_status(
+			'hidden',
+			array(
+				'public'  => false,
+				'private' => true,
+			)
+		);
+		Ancestors::force_bbpress( true );
+	}
+
+	private function unbbpress(): void {
+		Ancestors::force_bbpress( null );
+		foreach ( array( 'forum', 'topic', 'reply' ) as $type ) {
+			unregister_post_type( $type );
+		}
+		global $wp_post_statuses;
+		unset( $wp_post_statuses['closed'], $wp_post_statuses['hidden'] );
+	}
+
+	public function test_closed_topic_is_a_public_parent_with_bbpress() {
+		remove_filter( 'perfsearch_ancestor_types', array( $this, 'checked' ) );
+		remove_filter( 'perfsearch_parent_types', array( $this, 'parents' ) );
+		$this->bbpress();
+		$forum = $this->make( 'forum' );
+		$topic = $this->make( 'topic', $forum->ID, array( 'post_status' => 'closed' ) );
+		$reply = $this->make( 'reply', $topic->ID );
+		$this->assertTrue( Ancestors::visible( $reply ) );
+		Ancestors::force_bbpress( false );
+		$this->assertFalse( Ancestors::visible( $reply ) );
+	}
+
+	public function test_public_statuses_never_admit_private_ones() {
+		$this->bbpress();
+		add_filter(
+			'perfsearch_public_statuses',
+			static function () {
+				return array( 'private', 'hidden', 'closed', 'draft' );
+			}
+		);
+		$this->assertSame( array( 'publish', 'closed' ), Ancestors::public_statuses() );
+	}
+
+	public function test_public_statuses_non_array_gives_the_defaults() {
+		$this->bbpress();
+		add_filter( 'perfsearch_public_statuses', '__return_false' );
+		$this->assertSame( array( 'publish', 'closed' ), Ancestors::public_statuses() );
+		Ancestors::force_bbpress( false );
+		$this->assertSame( array( 'publish' ), Ancestors::public_statuses() );
 	}
 }

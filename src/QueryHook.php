@@ -39,7 +39,7 @@ final class QueryHook {
 		$text = wp_unslash( $text );
 		// F15: a redirected search is not searched, not counted and reads no index table.
 		if ( null !== Redirector::target( $query ) ) {
-			self::apply( $query, array() );
+			self::apply( $query, array(), null );
 			return;
 		}
 		if ( ! self::wanted( $query, $text ) ) {
@@ -59,7 +59,7 @@ final class QueryHook {
 		if ( $state['search_failures'] > 0 ) {
 			self::clear_failures();
 		}
-		self::apply( $query, array_map( 'intval', wp_list_pluck( $result['rows'], 'id' ) ) );
+		self::apply( $query, array_map( 'intval', wp_list_pluck( $result['rows'], 'id' ) ), $types );
 		self::count_search( $query, $text, $state, 0 === $result['total'] );
 	}
 
@@ -167,10 +167,11 @@ final class QueryHook {
 	/**
 	 * Gives WordPress the ranked IDs and takes its LIKE search away for this query only.
 	 *
-	 * @param WP_Query $query The query.
-	 * @param int[]    $ids   Ranked post IDs.
+	 * @param WP_Query      $query The query.
+	 * @param int[]         $ids   Ranked post IDs.
+	 * @param string[]|null $types Types searched; null leaves the query's own.
 	 */
-	private static function apply( WP_Query $query, array $ids ): void {
+	private static function apply( WP_Query $query, array $ids, ?array $types ): void {
 		$existing = array_map( 'intval', (array) $query->get( 'post__in' ) );
 		if ( $existing ) {
 			$ids = array_values( array_intersect( $ids, $existing ) );
@@ -190,7 +191,13 @@ final class QueryHook {
 			$query->set( 'has_password', false );
 		}
 		if ( empty( $query->get( 'post_status' ) ) ) {
-			$query->set( 'post_status', 'publish' );
+			$statuses = Ancestors::public_statuses();
+			$query->set( 'post_status', 1 === count( $statuses ) ? $statuses[0] : $statuses );
+		}
+		// "any" drops exclude_from_search types, such as bbPress's topics and replies, which are indexed.
+		$asked = array_filter( array_map( 'strval', (array) $query->get( 'post_type' ) ) );
+		if ( null !== $types && ( ! $asked || in_array( 'any', $asked, true ) ) ) {
+			$query->set( 'post_type', $types );
 		}
 		$query->set( 'ignore_sticky_posts', true );
 

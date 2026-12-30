@@ -9,6 +9,7 @@ namespace Performant\SiteSearch\Tests;
 
 // phpcs:disable WordPress.DB, WordPress.Arrays.ArrayDeclarationSpacing
 
+use Performant\SiteSearch\Ancestors;
 use Performant\SiteSearch\Core\Events;
 use Performant\SiteSearch\Jobs\BuildJob;
 use Performant\SiteSearch\Jobs\IndexJob;
@@ -40,6 +41,12 @@ class BuildJobTest extends WP_UnitTestCase {
 	}
 
 	public function tear_down() {
+		Ancestors::force_bbpress( null );
+		foreach ( array( 'forum', 'topic', 'reply' ) as $type ) {
+			unregister_post_type( $type );
+		}
+		global $wp_post_statuses;
+		unset( $wp_post_statuses['closed'] );
 		remove_all_filters( 'query' );
 		remove_all_filters( 'perfsearch_max_posts' );
 		Lock::clear();
@@ -401,5 +408,26 @@ class BuildJobTest extends WP_UnitTestCase {
 		$s = State::get();
 		$this->assertSame( array( 'stopped', 'build_failed' ), array( $s['index'], $s['stopped_by'] ) );
 		$this->assertSame( 2, Queue::stats()['count'] );
+	}
+
+	public function test_build_indexes_a_closed_topic_and_its_reply_with_bbpress() {
+		foreach ( array( 'forum', 'topic', 'reply' ) as $type ) {
+			register_post_type( $type, array( 'public' => true, 'exclude_from_search' => true ) );
+		}
+		register_post_status( 'closed', array( 'public' => true ) );
+		Ancestors::force_bbpress( true );
+		$forum   = self::factory()->post->create( array( 'post_type' => 'forum' ) );
+		$topic   = self::factory()->post->create( array( 'post_type' => 'topic', 'post_status' => 'closed', 'post_parent' => $forum ) );
+		$reply   = self::factory()->post->create( array( 'post_type' => 'reply', 'post_parent' => $topic ) );
+		$private = self::factory()->post->create( array( 'post_type' => 'forum', 'post_status' => 'private' ) );
+		$hidden  = self::factory()->post->create( array( 'post_type' => 'topic', 'post_parent' => $private ) );
+
+		BuildJob::request();
+		$this->run_job();
+
+		$docs = $this->docs();
+		$this->assertContains( $topic, $docs );
+		$this->assertContains( $reply, $docs );
+		$this->assertNotContains( $hidden, $docs );
 	}
 }
