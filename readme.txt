@@ -1,4 +1,5 @@
 === Performant Site Search ===
+Contributors: performantweb
 Tags: search, site search, better search, fuzzy search, relevance
 Requires at least: 6.8
 Tested up to: 7.2
