@@ -504,7 +504,7 @@ class QueryHookTest extends WP_UnitTestCase {
 	 * Runs Plugin::boot() again, as a new request would.
 	 */
 	private function boot_again(): void {
-		$booted = new \ReflectionProperty( Plugin::class, 'booted' );
+		$booted = perfsearch_accessible( new \ReflectionProperty( Plugin::class, 'booted' ) );
 		$booted->setValue( null, false );
 		Plugin::boot();
 	}
