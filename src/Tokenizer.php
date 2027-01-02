@@ -29,8 +29,11 @@ final class Tokenizer {
 	 * @return string[] List of words; empty when the text has none.
 	 */
 	public static function words( string $text ): array {
-		// Invalid UTF-8 costs a word, not a warning in debug.log.
-		$text = wp_check_invalid_utf8( $text, true );
+		// Invalid UTF-8 costs a word, not a warning in debug.log. Not wp_check_invalid_utf8(): its
+		// strip mode (iconv) warns and returns false on WordPress 6.8 with PHP 8.0.
+		if ( ! preg_match( '//u', $text ) ) {
+			$text = mb_scrub( $text, 'UTF-8' );
+		}
 		$text = html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
 		$text = mb_strtolower( $text, 'UTF-8' );
 		$text = remove_accents( $text, 'en_US' );
