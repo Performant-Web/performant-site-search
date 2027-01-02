@@ -310,8 +310,7 @@ class JobsTest extends WP_UnitTestCase {
 		\ActionScheduler_Versions::initialize_latest_version();
 		\ActionScheduler::init( $file );
 		// The table store, as a migrated site has it: the hybrid store ignores a row that is already gone, so it never throws.
-		$instance = new \ReflectionProperty( \ActionScheduler_Store::class, 'store' );
-		$instance->setAccessible( true );
+		$instance = perfsearch_accessible( new \ReflectionProperty( \ActionScheduler_Store::class, 'store' ) );
 		$instance->setValue( null, new \ActionScheduler_DBStore() );
 		\ActionScheduler::store()->init();
 		\ActionScheduler::logger()->init();

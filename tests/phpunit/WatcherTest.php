@@ -284,8 +284,7 @@ class WatcherTest extends WP_UnitTestCase {
 		}
 		delete_option( 'perfsearch_db_version' );
 		wp_cache_delete( 'alloptions', 'options' );
-		$booted = new \ReflectionProperty( Plugin::class, 'booted' );
-		$booted->setAccessible( true );
+		$booted = perfsearch_accessible( new \ReflectionProperty( Plugin::class, 'booted' ) );
 		$booted->setValue( null, false );
 		Plugin::boot();
 		$this->sql = array();
