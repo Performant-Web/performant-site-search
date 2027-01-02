@@ -3,6 +3,7 @@ import { outboundLogger, outboundRequests, testsCli } from './utils/debug-log';
 import { searchFixture } from './utils/lab';
 
 // F6, the Overview's main flow (SPEC §8): Build index, the progress announced, and "Test a search".
+const OURS = 'plugins/performant-site-search/';
 const SCREEN = '/wp-admin/options-general.php?page=performant-site-search';
 
 test.describe( 'Settings → Site Search: Overview', () => {
@@ -44,6 +45,8 @@ test.describe( 'Settings → Site Search: Overview', () => {
 		await form.getByRole( 'button', { name: 'Test' } ).click();
 		await expect( result ).toContainText( 'Type at least one word of two letters or more.' );
 
-		expect( outboundRequests() ).toEqual( [] );
+		// Requests from our files only (SPEC §13): WP-Cron's and Action Scheduler's loopbacks and core's update ping are not ours.
+		const ours = outboundRequests().filter( ( request ) => ! request.loopback && request.callers.some( ( file ) => file.startsWith( OURS ) ) );
+		expect( ours, 'outbound requests from our files (Must never 1)' ).toEqual( [] );
 	} );
 } );
