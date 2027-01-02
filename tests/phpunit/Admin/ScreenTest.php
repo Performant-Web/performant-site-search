@@ -10,6 +10,7 @@ namespace Performant\SiteSearch\Tests\Admin;
 // phpcs:disable WordPress.DB, WordPress.WP.GlobalVariablesOverride, WordPress.Security
 
 use Performant\SiteSearch\Admin\Screen;
+use Performant\SiteSearch\Core\Jobs;
 use Performant\SiteSearch\Extractor;
 use Performant\SiteSearch\Indexer;
 use Performant\SiteSearch\Rules;
@@ -31,6 +32,8 @@ class ScreenTest extends WP_UnitTestCase {
 		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		Tables::drop_all();
 		Tables::ensure();
+		// Creating tables commits the test's transaction, so a build another test scheduled (and committed) can still be pending.
+		Jobs::unschedule_all();
 		update_option( 'perfsearch_db_version', '1' );
 		delete_option( State::OPTION );
 		$ids     = perfsearch_lab_create_fixture();
