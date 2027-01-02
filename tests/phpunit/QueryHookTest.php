@@ -44,6 +44,13 @@ class QueryHookTest extends WP_UnitTestCase {
 	 */
 	private $ours = array();
 
+	/**
+	 * Products a test made. The Indexer commits, so tear_down deletes them.
+	 *
+	 * @var int[]
+	 */
+	private $products = array();
+
 	public function set_up() {
 		parent::set_up();
 		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
@@ -77,6 +84,13 @@ class QueryHookTest extends WP_UnitTestCase {
 		unset( $wp_post_statuses['closed'] );
 		remove_action( 'pre_get_posts', array( QueryHook::class, 'handle' ), 100 );
 		remove_filter( 'query', array( $this, 'watch' ) );
+		if ( $this->products ) {
+			foreach ( $this->products as $id ) {
+				wp_delete_post( $id, true );
+			}
+			$this->products = array();
+			$this->shop_theme( false );
+		}
 		Tables::drop_all();
 		delete_option( 'perfsearch_db_version' );
 		delete_option( 'perfsearch_settings' );
@@ -524,6 +538,9 @@ class QueryHookTest extends WP_UnitTestCase {
 		if ( ! function_exists( 'wc_get_product' ) ) {
 			$this->markTestSkipped( 'WooCommerce is not active.' );
 		}
+		// A shop theme: without one WooCommerce gives products no archive, so a product search is
+		// a plain search and WooCommerce doesn't sort it by price.
+		$this->shop_theme( true );
 		$ids = array();
 		foreach ( array(
 			'Bread knife'  => array( '25', 'visible' ),
@@ -539,13 +556,29 @@ class QueryHookTest extends WP_UnitTestCase {
 			$product->set_regular_price( $data[0] );
 			$product->set_catalog_visibility( $data[1] );
 			$product->save();
-			$ids[ $name ] = $product->get_id();
+			$ids[ $name ]     = $product->get_id();
+			$this->products[] = $product->get_id();
 		}
 		BuildJob::request();
 		BuildJob::run( microtime( true ) + 60 );
 		wp_cache_delete( State::OPTION, 'options' );
 		$this->assertSame( 'ready', State::get()['index'] );
 		return $ids;
+	}
+
+	/**
+	 * Turns WooCommerce theme support on or off, and registers products again to match.
+	 *
+	 * @param bool $on Whether the theme supports WooCommerce.
+	 */
+	private function shop_theme( bool $on ): void {
+		if ( $on ) {
+			add_theme_support( 'woocommerce' );
+		} else {
+			remove_theme_support( 'woocommerce' );
+		}
+		unregister_post_type( 'product' );
+		\WC_Post_Types::register_post_types();
 	}
 
 	/**
